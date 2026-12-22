@@ -1,11 +1,33 @@
-use anyhow::{Context, ensure};
+use anyhow::ensure;
 use clap::{Parser, Subcommand};
+use envconfig::Envconfig;
 use migration::{Migrator, MigratorTrait};
-use sea_orm::{ConnectOptions, Database};
-use std::{env, fs};
+use std::fs;
 use tokio::{net::TcpListener, signal};
 use tracing_subscriber::EnvFilter;
-use user_service::{config, di, openapi_yaml, presentation::api};
+use user_service::{
+    di,
+    infra::{
+        db::DatabaseConfig,
+        jwt_manager::{HmacJwtManager, JwtConfig},
+    },
+    openapi_yaml,
+    presentation::api,
+};
+
+#[derive(Envconfig)]
+struct LoggingConfig {
+    #[envconfig(from = "RUST_LOG", default = "info")]
+    filter: EnvFilter,
+}
+
+fn init_logging() -> anyhow::Result<()> {
+    let config = LoggingConfig::init_from_env()?;
+    tracing_subscriber::fmt()
+        .with_env_filter(config.filter)
+        .init();
+    Ok(())
+}
 
 #[derive(Parser)]
 struct Cli {
@@ -33,30 +55,29 @@ async fn main() -> anyhow::Result<()> {
             fs::read_to_string("openapi.yaml")? == openapi_yaml(),
             "OpenAPI is stale. Run just openapi"
         ),
-        command => {
-            let cfg = config::Config::load()?;
-            tracing_subscriber::fmt()
-                .with_env_filter(EnvFilter::try_new(cfg.log_filter)?)
-                .init();
-            let mut options =
-                ConnectOptions::new(env::var("DATABASE_URL").context("DATABASE_URL is required")?);
-            options.sqlx_logging(false);
-            let db = Database::connect(options).await?;
-            if matches!(command, Command::Migrate) {
-                Migrator::up(&db, None).await?;
-            } else {
-                let container = di::init(db.clone(), cfg.auth, config::jwt_secret()?)
-                    .await
-                    .map_err(|err| anyhow::anyhow!("Dependency initialization failed: {err}"))?;
-                let listener = TcpListener::bind(cfg.addr).await?;
-                tracing::info!(addr=%cfg.addr,"Serving user-service");
-                let result = axum::serve(listener, api::router(container.clone()))
-                    .with_graceful_shutdown(shutdown())
-                    .await;
-                container.close().await;
-                result?;
-            }
+        Command::Migrate => {
+            init_logging()?;
+            let db = DatabaseConfig::init_from_env()?.connect().await?;
+            Migrator::up(&db, None).await?;
             db.close().await?;
+        }
+        Command::Api => {
+            init_logging()?;
+            let http = api::HttpConfig::init_from_env()?;
+            let addr = http.addr;
+            let jwt = HmacJwtManager::new(JwtConfig::init_from_env()?)?;
+            let db = DatabaseConfig::init_from_env()?.connect().await?;
+            let container = di::init(db.clone(), http, jwt)
+                .await
+                .map_err(|err| anyhow::anyhow!("Dependency initialization failed: {err}"))?;
+            let listener = TcpListener::bind(addr).await?;
+            tracing::info!(%addr, "Serving user-service");
+            let result = axum::serve(listener, api::router(container.clone()))
+                .with_graceful_shutdown(shutdown())
+                .await;
+            container.close().await;
+            db.close().await?;
+            result?;
         }
     }
     Ok(())

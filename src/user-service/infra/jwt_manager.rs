@@ -1,16 +1,16 @@
 use crate::{
     application::auth::{AuthResult, Identity, JwtManager},
-    config::AuthConfig,
     domain::{
         errors::{Error, Result},
         session::Session,
     },
 };
+use anyhow::ensure;
+use envconfig::Envconfig;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -30,20 +30,47 @@ struct Claims {
     kind: Kind,
 }
 
+#[derive(Envconfig)]
+pub struct JwtConfig {
+    #[envconfig(from = "JWT_SECRET")]
+    secret: String,
+    #[envconfig(from = "JWT_ACCESS_TTL", default = "30m")]
+    access_ttl: humantime::Duration,
+    #[envconfig(from = "JWT_REFRESH_TTL", default = "30d")]
+    refresh_ttl: humantime::Duration,
+}
+
+#[derive(Clone)]
 pub struct HmacJwtManager {
-    config: Arc<AuthConfig>,
+    access_ttl: Duration,
+    refresh_ttl: Duration,
     signing: EncodingKey,
     verification: DecodingKey,
 }
 
 impl HmacJwtManager {
-    pub fn new(config: Arc<AuthConfig>, secret: &SecretString) -> Self {
+    pub fn new(config: JwtConfig) -> anyhow::Result<Self> {
+        let secret = SecretString::from(config.secret);
         let bytes = secret.expose_secret().as_bytes();
-        Self {
-            config,
+        ensure!(bytes.len() >= 32, "JWT_SECRET must be at least 32 bytes");
+        let access_ttl = *config.access_ttl;
+        let refresh_ttl = *config.refresh_ttl;
+        ensure!(
+            !access_ttl.is_zero() && access_ttl.subsec_nanos() == 0,
+            "JWT_ACCESS_TTL must be a positive whole number of seconds"
+        );
+        ensure!(
+            refresh_ttl > access_ttl
+                && refresh_ttl.subsec_nanos() == 0
+                && refresh_ttl.as_secs() <= 31_536_000,
+            "JWT_REFRESH_TTL must be longer than JWT_ACCESS_TTL, in whole seconds and at most 365d"
+        );
+        Ok(Self {
+            access_ttl: access_ttl.try_into()?,
+            refresh_ttl: refresh_ttl.try_into()?,
             signing: EncodingKey::from_secret(bytes),
             verification: DecodingKey::from_secret(bytes),
-        }
+        })
     }
 
     fn sign(&self, identity: Identity, kind: Kind, expires: OffsetDateTime) -> Result<String> {
@@ -79,12 +106,8 @@ impl HmacJwtManager {
 impl JwtManager for HmacJwtManager {
     fn issue(&self, identity: Identity) -> Result<(AuthResult, Session)> {
         let now = OffsetDateTime::now_utc();
-        let expires_at = now + Duration::seconds(self.config.refresh_seconds);
-        let access_token = self.sign(
-            identity,
-            Kind::Access,
-            now + Duration::seconds(self.config.access_seconds),
-        )?;
+        let expires_at = now + self.refresh_ttl;
+        let access_token = self.sign(identity, Kind::Access, now + self.access_ttl)?;
         let refresh_token = self.sign(identity, Kind::Refresh, expires_at)?;
         let session = Session {
             id: identity.session_id,
@@ -97,6 +120,8 @@ impl JwtManager for HmacJwtManager {
                 identity,
                 access_token,
                 refresh_token,
+                access_ttl: self.access_ttl,
+                refresh_ttl: self.refresh_ttl,
             },
             session,
         ))

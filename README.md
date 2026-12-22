@@ -5,26 +5,29 @@ The service uses Axum, Froodi, SeaORM and PostgreSQL 18.
 
 ## Start with Docker Compose
 
-Install Docker with Compose v2 or newer, `just` and OpenSSL. Run from the repository root.
+Install Docker with Compose v2 or newer, `just` and OpenSSL. Export secrets in
+the shell that will run the commands. Generate these values once per installation
+and keep them in a secret manager. Reuse the database password with the same volume.
 
 ```sh
-just init
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+export JWT_SECRET="$(openssl rand -hex 32)"
 just up
 curl -fsS http://127.0.0.1:8080/ready
 ```
 
-`just init` creates a private, ignored `.env` with random PostgreSQL and JWT secrets.
-Run it once. Compose starts PostgreSQL, applies migrations and starts the API on
+Compose starts PostgreSQL, applies migrations and starts the API on
 `127.0.0.1:8080`. Use `just down` to stop the stack and keep the database volume.
 
 - [RapiDoc](http://127.0.0.1:8080/docs) displays the [OpenAPI document](http://127.0.0.1:8080/api-docs/openapi.json).
 - `GET /health` checks the HTTP process. `GET /ready` also checks the database schema.
 - `POSTGRES_PORT` and `API_PORT` override the Compose host ports (5432 and 8080).
+  The API listens on port 8080 inside the container.
 
 ## Run with Cargo
 
-Install stable Rust with rustfmt and Clippy. After `just init`, run the following
-commands instead of starting the whole stack.
+Install stable Rust with rustfmt and Clippy. With the secrets exported above,
+run the following commands instead of starting the whole stack.
 
 ```sh
 just db
@@ -32,16 +35,39 @@ just migrate
 just run
 ```
 
-With an existing PostgreSQL 18 database, skip `just db` and set `DATABASE_URL`
-and `JWT_SECRET`. The binary reads environment variables directly. The justfile
-loads `.env` and supplies the development database URL. The equivalent binary
-commands are `user-service migrate` and `user-service api`.
+With an existing PostgreSQL 18 database, skip `just db` and export `DATABASE_URL`
+and `JWT_SECRET`. The equivalent binary commands are `user-service migrate` and
+`user-service api`. Migrations only use `DATABASE_URL` and `RUST_LOG`.
 
-`CONFIG_PATH` selects a TOML file. The local binary and Compose default to
-`configs/dev.toml` for HTTP. The standalone image defaults to `configs/prod.toml`,
-which enables Secure cookies. For deployment, use HTTPS, set the production
-config explicitly and supply a fresh random signing secret of at least 32 bytes.
-Use separate credentials for migration and runtime where appropriate.
+## Environment
+
+The service reads the process environment at startup. It does not load `.env`
+or TOML configuration files. The just recipes disable Compose's automatic
+`.env` loading. When invoking Compose directly, set `COMPOSE_DISABLE_ENV_FILE=1`
+for the same behavior.
+
+| Variable | Binary default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | Required | PostgreSQL URL. Compose and the local just recipes can build it from `POSTGRES_PASSWORD`. |
+| `JWT_SECRET` | Required for API | Random signing secret of at least 32 bytes. |
+| `JWT_ACCESS_TTL` | `30m` | Lifetime of the access token and cookie. |
+| `JWT_REFRESH_TTL` | `30d` | Lifetime of the refresh token, cookie and session. |
+| `SERVER_ADDR` | `0.0.0.0:8080` | IP address and port for the HTTP listener. |
+| `SECURE_COOKIES` | `true` | Require HTTPS for cookies. Local Compose and `just run` default to `false` for HTTP. |
+| `RUST_LOG` | `info` | Tracing filter, for example `info,tower_http=debug`. |
+
+Each component declares its typed settings with `envconfig`. Durations use
+`humantime` syntax and must resolve to positive whole seconds. The refresh
+lifetime must exceed the access lifetime and cannot exceed 365 days. For example,
+to use a 90-minute access token and a one-day session, export these before startup.
+
+```sh
+export JWT_ACCESS_TTL="1h 30m"
+export JWT_REFRESH_TTL=24h
+```
+
+For deployment, use HTTPS and explicitly set `SECURE_COOKIES=true`. Use separate
+credentials for migration and runtime where appropriate.
 
 ## First administrator
 
@@ -116,7 +142,7 @@ and offset 0. The response includes `data` and `pagination` with `limit`,
 ### Sessions
 
 Signup, login and refresh return `{user_id, session_id}` and set two HttpOnly,
-SameSite=Lax cookies. The access JWT lasts 30 minutes at `/`. The refresh JWT
+SameSite=Lax cookies. By default, the access JWT lasts 30 minutes at `/`. The refresh JWT
 lasts 30 days at `/api/v1/auth/refresh`. The server stores its SHA-256 digest.
 Only one refresh with a given token can succeed. Clients should serialize
 refresh requests and retain both replacement cookies.

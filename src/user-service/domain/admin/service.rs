@@ -1,15 +1,8 @@
-use super::{
+use super::AdminRepo;
+use crate::domain::{
     errors::{Error, Result},
     user::{NewUser, User, UserRepo, UserService},
 };
-use async_trait::async_trait;
-use uuid::Uuid;
-
-#[async_trait]
-pub trait AdminRepo: Send + Sync {
-    async fn initialized_for_update(&self) -> Result<bool>;
-    async fn add(&self, id: Uuid) -> Result<()>;
-}
 
 pub struct AdminService<'a> {
     pub users: &'a dyn UserRepo,

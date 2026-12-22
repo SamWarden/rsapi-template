@@ -10,8 +10,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && apt-get clean && rm -r /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /build/target/release/user-service /usr/local/bin/user-service
-COPY configs/dev.toml configs/prod.toml ./configs/
-ENV CONFIG_PATH=configs/prod.toml
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["user-service"]

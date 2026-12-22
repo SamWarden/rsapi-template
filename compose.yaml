@@ -1,8 +1,8 @@
 name: user-service
 
 x-environment: &environment
-  DATABASE_URL: postgres://service:${POSTGRES_PASSWORD:?Run just init}@postgres:5432/users
-  CONFIG_PATH: ${CONFIG_PATH:-configs/dev.toml}
+  DATABASE_URL: postgres://service:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/users
+  RUST_LOG: ${RUST_LOG-info}
 
 services:
   postgres:
@@ -10,7 +10,7 @@ services:
     environment:
       POSTGRES_USER: service
       POSTGRES_DB: users
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run just init}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -35,7 +35,10 @@ services:
     pull_policy: never
     environment:
       <<: *environment
-      JWT_SECRET: ${JWT_SECRET:?Run just init}
+      JWT_SECRET:
+      JWT_ACCESS_TTL:
+      JWT_REFRESH_TTL:
+      SECURE_COOKIES: "${SECURE_COOKIES-false}"
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -1,7 +1,0 @@
-addr = "0.0.0.0:8080"
-log_filter = "info"
-
-[auth]
-secure_cookies = true
-access_seconds = 1800
-refresh_seconds = 2592000

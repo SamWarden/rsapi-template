@@ -3,5 +3,3 @@
 !Cargo.lock
 !src/
 !migration/
-!configs/
-configs/*.local.toml

@@ -22,6 +22,8 @@ pub struct AuthResult {
     pub identity: Identity,
     pub access_token: String,
     pub refresh_token: String,
+    pub access_ttl: time::Duration,
+    pub refresh_ttl: time::Duration,
 }
 
 pub trait JwtManager: Send + Sync {

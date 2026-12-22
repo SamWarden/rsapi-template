@@ -1,4 +1,4 @@
-use super::{errors::ApiError, extractors::Json as Body};
+use super::{HttpConfig, errors::ApiError, extractors::Json as Body};
 use crate::application::user::dto::Registration;
 use crate::{
     application::{
@@ -13,7 +13,6 @@ use crate::{
         },
         user::command::create_user::CreateUserHandler,
     },
-    config::AuthConfig,
     domain::errors::Result,
 };
 use axum::{Json, Router, http::StatusCode, routing::post};
@@ -38,15 +37,15 @@ pub fn access(jar: &CookieJar) -> &str {
         .unwrap_or_default()
 }
 
-fn cookies(cfg: &AuthConfig, tokens: Option<AuthResult>) -> CookieJar {
-    let (access, refresh, a, r) = match tokens {
+fn cookies(cfg: &HttpConfig, tokens: Option<AuthResult>) -> CookieJar {
+    let (access, refresh, access_ttl, refresh_ttl) = match tokens {
         Some(pair) => (
             pair.access_token,
             pair.refresh_token,
-            cfg.access_seconds,
-            cfg.refresh_seconds,
+            pair.access_ttl,
+            pair.refresh_ttl,
         ),
-        None => (String::new(), String::new(), 0, 0),
+        None => (String::new(), String::new(), Duration::ZERO, Duration::ZERO),
     };
     let cookie = |name, value, path, ttl| {
         Cookie::build((name, value))
@@ -54,16 +53,21 @@ fn cookies(cfg: &AuthConfig, tokens: Option<AuthResult>) -> CookieJar {
             .secure(cfg.secure_cookies)
             .same_site(SameSite::Lax)
             .path(path)
-            .max_age(Duration::seconds(ttl))
+            .max_age(ttl)
             .build()
     };
     CookieJar::new()
-        .add(cookie("access_token", access, "/", a))
-        .add(cookie("refresh_token", refresh, "/api/v1/auth/refresh", r))
+        .add(cookie("access_token", access, "/", access_ttl))
+        .add(cookie(
+            "refresh_token",
+            refresh,
+            "/api/v1/auth/refresh",
+            refresh_ttl,
+        ))
 }
 
 type LoginResponse = (StatusCode, CookieJar, Json<Identity>);
-fn signed_in(cfg: &AuthConfig, tokens: AuthResult, status: StatusCode) -> LoginResponse {
+fn signed_in(cfg: &HttpConfig, tokens: AuthResult, status: StatusCode) -> LoginResponse {
     let identity = tokens.identity;
     (status, cookies(cfg, Some(tokens)), Json(identity))
 }
@@ -74,7 +78,7 @@ fn signed_in(cfg: &AuthConfig, tokens: AuthResult, status: StatusCode) -> LoginR
     (status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn signup(
     InjectTransient(handler): InjectTransient<CreateUserHandler>,
-    Inject(cfg): Inject<AuthConfig>,
+    Inject(cfg): Inject<HttpConfig>,
     Body(input): Body<Registration>,
 ) -> Result<LoginResponse> {
     Ok(signed_in(
@@ -90,7 +94,7 @@ pub async fn signup(
     (status=401,body=ApiError),(status=403,body=ApiError),(status=422,body=ApiError)))]
 pub async fn login(
     InjectTransient(handler): InjectTransient<LoginHandler>,
-    Inject(cfg): Inject<AuthConfig>,
+    Inject(cfg): Inject<HttpConfig>,
     Body(input): Body<Login>,
 ) -> Result<LoginResponse> {
     Ok(signed_in(
@@ -106,7 +110,7 @@ pub async fn login(
     (status=401,body=ApiError),(status=403,body=ApiError)))]
 pub async fn refresh(
     InjectTransient(handler): InjectTransient<RefreshHandler>,
-    Inject(cfg): Inject<AuthConfig>,
+    Inject(cfg): Inject<HttpConfig>,
     jar: CookieJar,
 ) -> Result<LoginResponse> {
     let token = jar
@@ -125,7 +129,7 @@ pub async fn refresh(
     responses((status=204,description="Signed out"),(status=401,body=ApiError)))]
 pub async fn logout(
     InjectTransient(handler): InjectTransient<LogoutHandler>,
-    Inject(cfg): Inject<AuthConfig>,
+    Inject(cfg): Inject<HttpConfig>,
     jar: CookieJar,
 ) -> Result<(StatusCode, CookieJar)> {
     handler.handle(access(&jar)).await?;

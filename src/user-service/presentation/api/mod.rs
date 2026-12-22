@@ -4,6 +4,7 @@ mod extractors;
 mod users;
 
 use axum::{Json, Router, extract::DefaultBodyLimit, http::StatusCode, routing::get};
+use envconfig::Envconfig;
 use errors::{ApiError, reject};
 use froodi::{Inject, async_impl::Container};
 use sea_orm::{ConnectionTrait, DatabaseConnection};
@@ -14,6 +15,14 @@ use utoipa::{
     openapi::security::{ApiKey, ApiKeyValue, SecurityScheme},
 };
 use utoipa_rapidoc::RapiDoc;
+
+#[derive(Clone, Envconfig)]
+pub struct HttpConfig {
+    #[envconfig(from = "SERVER_ADDR", default = "0.0.0.0:8080")]
+    pub addr: std::net::SocketAddr,
+    #[envconfig(from = "SECURE_COOKIES", default = "true")]
+    pub secure_cookies: bool,
+}
 
 #[derive(OpenApi)]
 #[openapi(

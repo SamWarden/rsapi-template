@@ -43,12 +43,13 @@ async fn signup_login_and_profile(c: Client) {
             for attr in ["HttpOnly", "Secure", "SameSite=Lax"] {
                 assert!(line.contains(attr));
             }
-            let path = if line.starts_with("refresh_token=") {
-                "Path=/api/v1/auth/refresh"
+            let (path, age) = if line.starts_with("refresh_token=") {
+                ("Path=/api/v1/auth/refresh", "Max-Age=86400")
             } else {
-                "Path=/"
+                ("Path=/", "Max-Age=5400")
             };
             assert!(line.split("; ").any(|a| a == path));
+            assert!(line.split("; ").any(|a| a == age));
         }
     }
     let profile = c.get("/users/me", login.access()).await.expect(200).body;

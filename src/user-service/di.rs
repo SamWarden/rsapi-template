@@ -1,26 +1,22 @@
-use crate::config::AuthConfig;
+use crate::{infra::jwt_manager::HmacJwtManager, presentation::api::HttpConfig};
 use froodi::async_impl::{Container, TypedContainer, TypedContainerExt as _};
 use froodi::{ResolveErrorKind, fragment, registry};
 use sea_orm::DatabaseConnection;
-use secrecy::SecretString;
 
-#[fragment(pub infrastructure(database, cfg, key))]
+#[fragment(pub infrastructure(database, http, jwt))]
 registry! {
     use std::sync::Arc;
     use froodi::{DefaultScope::App, Inject, boxed, instance};
     use tokio::sync::Semaphore;
     use crate::{
         application::{db::TxManager,access_control::IdentityProvider,auth::{JwtManager,PasswordHasher,AuthContext},user::UserContext},
-        infra::{db::tx_manager::SeaOrmTxManager,identity_provider::JwtIdentityProvider,jwt_manager::HmacJwtManager,passwords::ArgonPasswords},
+        infra::{db::tx_manager::SeaOrmTxManager,identity_provider::JwtIdentityProvider,passwords::ArgonPasswords},
     };
     scope(App) [
-        provide(instance(cfg)),
-        provide(instance(key)),
+        provide(instance(http)),
         provide(instance(database)),
         provide(|Inject(pool)| async move { Ok(boxed!(SeaOrmTxManager(pool); TxManager)) }),
-        provide(|Inject(cfg), Inject(key): Inject<SecretString>| async move {
-            Ok(boxed!(HmacJwtManager::new(cfg, &key); JwtManager))
-        }),
+        provide(move || Ok(boxed!(jwt.clone(); JwtManager))),
         provide(|| Ok(boxed!(ArgonPasswords(Arc::new(Semaphore::new(4))); PasswordHasher))),
         provide(|Inject(jwt), Inject(tx)| async move { Ok(boxed!(JwtIdentityProvider {jwt,tx}; IdentityProvider)) }),
         provide(|Inject(tx), Inject(jwt), Inject(passwords)| async move { Ok(AuthContext {tx,jwt,passwords}) }),
@@ -53,11 +49,11 @@ registry! {
 
 pub async fn init(
     database: DatabaseConnection,
-    cfg: AuthConfig,
-    key: SecretString,
+    http: HttpConfig,
+    jwt: HmacJwtManager,
 ) -> Result<Container, ResolveErrorKind> {
     let container = TypedContainer::new(registry! {
-        extend_fragment(infrastructure!(database,cfg,key), handlers!()),
+        extend_fragment(infrastructure!(database,http,jwt), handlers!()),
     });
     container.get::<DatabaseConnection>().await?;
     Ok(container.into_container())

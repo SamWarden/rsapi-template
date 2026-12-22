@@ -3,6 +3,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, header},
 };
+use envconfig::Envconfig;
 use libtest_mimic::Trial;
 use migration::{Migrator, MigratorTrait};
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection};
@@ -11,7 +12,11 @@ use std::{env, sync::Arc};
 use tokio::runtime::Handle;
 use tower::ServiceExt;
 use url::Url;
-use user_service::{config::AuthConfig, di, presentation::api};
+use user_service::{
+    di,
+    infra::jwt_manager::{HmacJwtManager, JwtConfig},
+    presentation::api,
+};
 use uuid::Uuid;
 
 pub struct Fixture {
@@ -84,14 +89,16 @@ impl Fixture {
             runtime.block_on(async move {
                 let name = format!("case_{}", Uuid::new_v4().simple());
                 let db = fixture.create(&name, &fixture.template).await;
-                let config = AuthConfig {
-                    secure_cookies: true,
-                    access_seconds: 1800,
-                    refresh_seconds: 86400,
-                };
-                let container = di::init(db.clone(), config, Uuid::new_v4().to_string().into())
-                    .await
-                    .unwrap();
+                let vars = [
+                    ("JWT_SECRET".into(), Uuid::new_v4().to_string()),
+                    ("JWT_ACCESS_TTL".into(), "1h 30m".into()),
+                    ("JWT_REFRESH_TTL".into(), "24h".into()),
+                ]
+                .into();
+                let http = api::HttpConfig::init_from_hashmap(&vars).unwrap();
+                let jwt =
+                    HmacJwtManager::new(JwtConfig::init_from_hashmap(&vars).unwrap()).unwrap();
+                let container = di::init(db.clone(), http, jwt).await.unwrap();
                 let client = Client(api::router(container.clone()));
                 // Await the test task before propagating a panic so cleanup still runs.
                 let result = tokio::spawn(test(client)).await;

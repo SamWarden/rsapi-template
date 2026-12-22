@@ -1,15 +1,7 @@
-set dotenv-load
+export COMPOSE_DISABLE_ENV_FILE := "1"
 
 default:
     @just --list
-
-# Generate development secrets once, without replacing an existing configuration.
-init:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    umask 077
-    set -C
-    printf 'POSTGRES_PASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
 
 up:
     docker compose up --build -d --wait
@@ -24,7 +16,7 @@ migrate:
     DATABASE_URL="${DATABASE_URL:-postgres://service:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/users}" cargo run --locked -- migrate
 
 run:
-    DATABASE_URL="${DATABASE_URL:-postgres://service:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/users}" cargo run --locked -- api
+    SECURE_COOKIES="${SECURE_COOKIES-false}" DATABASE_URL="${DATABASE_URL:-postgres://service:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/users}" cargo run --locked -- api
 
 # Use an existing PostgreSQL 18 instance, or start a disposable one.
 test:

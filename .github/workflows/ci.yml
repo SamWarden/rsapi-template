@@ -35,5 +35,5 @@ jobs:
         run: |
           export JWT_SECRET=$(openssl rand -hex 32)
           export POSTGRES_PASSWORD=$(openssl rand -hex 24)
-          docker compose up -d --build --wait
+          COMPOSE_DISABLE_ENV_FILE=1 docker compose up -d --build --wait
           curl --fail http://127.0.0.1:8080/ready
