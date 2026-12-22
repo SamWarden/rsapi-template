@@ -69,3 +69,16 @@ fn migration_ignores_api_settings() {
     );
     assert!(error.contains("DATABASE_URL"), "{error}");
 }
+
+#[test]
+fn api_accepts_human_readable_durations() {
+    let error = startup_error(
+        Command::new(env!("CARGO_BIN_EXE_user-service"))
+            .env_clear()
+            .env("JWT_SECRET", uuid::Uuid::new_v4().to_string())
+            .env("JWT_ACCESS_TTL", "1h 30m")
+            .env("JWT_REFRESH_TTL", "24h")
+            .arg("api"),
+    );
+    assert!(error.contains("DATABASE_URL"), "{error}");
+}

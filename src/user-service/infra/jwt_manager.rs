@@ -7,7 +7,6 @@ use crate::{
     interface::jwt_manager::JwtManager,
 };
 use anyhow::ensure;
-use envconfig::Envconfig;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -33,31 +32,23 @@ struct Claims {
     kind: Kind,
 }
 
-#[derive(Envconfig)]
-pub struct JwtConfig {
-    #[envconfig(from = "JWT_SECRET")]
-    secret: String,
-    #[envconfig(from = "JWT_ACCESS_TTL", default = "30m")]
-    access_ttl: humantime::Duration,
-    #[envconfig(from = "JWT_REFRESH_TTL", default = "30d")]
-    refresh_ttl: humantime::Duration,
-}
-
 #[derive(Clone)]
-pub struct HmacJwtManager {
+pub struct JwtConfig {
+    secret: SecretString,
     access_ttl: Duration,
     refresh_ttl: Duration,
-    signing: EncodingKey,
-    verification: DecodingKey,
 }
 
-impl HmacJwtManager {
-    pub fn new(config: JwtConfig) -> anyhow::Result<Self> {
-        let secret = SecretString::from(config.secret);
-        let bytes = secret.expose_secret().as_bytes();
-        ensure!(bytes.len() >= 32, "JWT_SECRET must be at least 32 bytes");
-        let access_ttl = *config.access_ttl;
-        let refresh_ttl = *config.refresh_ttl;
+impl JwtConfig {
+    pub fn new(
+        secret: SecretString,
+        access_ttl: std::time::Duration,
+        refresh_ttl: std::time::Duration,
+    ) -> anyhow::Result<Self> {
+        ensure!(
+            secret.expose_secret().len() >= 32,
+            "JWT_SECRET must be at least 32 bytes"
+        );
         ensure!(
             !access_ttl.is_zero() && access_ttl.subsec_nanos() == 0,
             "JWT_ACCESS_TTL must be a positive whole number of seconds"
@@ -71,9 +62,28 @@ impl HmacJwtManager {
         Ok(Self {
             access_ttl: access_ttl.try_into()?,
             refresh_ttl: refresh_ttl.try_into()?,
+            secret,
+        })
+    }
+}
+
+#[derive(Clone)]
+pub struct HmacJwtManager {
+    access_ttl: Duration,
+    refresh_ttl: Duration,
+    signing: EncodingKey,
+    verification: DecodingKey,
+}
+
+impl HmacJwtManager {
+    pub fn new(config: &JwtConfig) -> Self {
+        let bytes = config.secret.expose_secret().as_bytes();
+        Self {
+            access_ttl: config.access_ttl,
+            refresh_ttl: config.refresh_ttl,
             signing: EncodingKey::from_secret(bytes),
             verification: DecodingKey::from_secret(bytes),
-        })
+        }
     }
 }
 

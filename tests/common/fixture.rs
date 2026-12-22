@@ -1,16 +1,16 @@
 use super::Client;
-use envconfig::Envconfig;
 use froodi::async_impl::Container;
 use libtest_mimic::Trial;
 use migration::{Migrator, MigratorTrait};
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection};
-use std::{env, sync::Arc};
+use std::{env, sync::Arc, time::Duration};
 use tokio::runtime::Handle;
 use url::Url;
 use user_service::{
+    config::Config,
     di,
-    infra::jwt_manager::{HmacJwtManager, JwtConfig},
-    presentation::api,
+    infra::{db::DatabaseConfig, jwt_manager::JwtConfig},
+    presentation::api::HttpConfig,
 };
 use uuid::Uuid;
 
@@ -45,7 +45,8 @@ impl Fixture {
             admin,
             template,
         });
-        let db = fixture.create(&fixture.template, "template0").await;
+        let template = fixture.create(&fixture.template, "template0").await;
+        let db = template.connect().await.unwrap();
         Migrator::up(&db, None).await.unwrap();
         db.close().await.unwrap();
         fixture
@@ -74,21 +75,24 @@ impl Fixture {
         Trial::test(name, move || {
             runtime.block_on(async move {
                 let name = format!("case_{}", Uuid::new_v4().simple());
-                let db = fixture.create(&name, &fixture.template).await;
-                let vars = [
-                    ("JWT_SECRET".into(), Uuid::new_v4().to_string()),
-                    ("JWT_ACCESS_TTL".into(), "1h 30m".into()),
-                    ("JWT_REFRESH_TTL".into(), "24h".into()),
-                ]
-                .into();
-                let http = api::HttpConfig::init_from_hashmap(&vars).unwrap();
-                let jwt =
-                    HmacJwtManager::new(JwtConfig::init_from_hashmap(&vars).unwrap()).unwrap();
-                let container = di::init(db.clone(), http, jwt).await.unwrap();
+                let config = Config {
+                    database: fixture.create(&name, &fixture.template).await,
+                    log_filter: "info".parse().unwrap(),
+                    http: HttpConfig {
+                        addr: "127.0.0.1:0".parse().unwrap(),
+                        secure_cookies: true,
+                    },
+                    jwt: JwtConfig::new(
+                        Uuid::new_v4().to_string().into(),
+                        Duration::from_secs(5400),
+                        Duration::from_secs(86400),
+                    )
+                    .unwrap(),
+                };
+                let container = di::init(config).await.unwrap();
                 // Await the test task before propagating a panic so cleanup still runs.
                 let result = tokio::spawn(test(container.clone())).await;
                 container.close().await;
-                db.close().await.unwrap();
                 fixture.drop_db(&name).await;
                 if let Err(err) = result {
                     std::panic::resume_unwind(err.into_panic());
@@ -98,14 +102,14 @@ impl Fixture {
         })
     }
 
-    async fn create(&self, name: &str, source: &str) -> DatabaseConnection {
+    async fn create(&self, name: &str, source: &str) -> DatabaseConfig {
         self.admin
             .execute_unprepared(&format!("CREATE DATABASE {name} TEMPLATE {source}"))
             .await
             .unwrap();
         let mut url = self.url.clone();
         url.set_path(name);
-        Database::connect(url.as_str()).await.unwrap()
+        DatabaseConfig::new(url).unwrap()
     }
 
     async fn drop_db(&self, name: &str) {

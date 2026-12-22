@@ -23,7 +23,6 @@ axum = "0.8"
 axum-extra = { version = "0.10", default-features = false, features = ["cookie", "query"] }
 clap = { version = "4", features = ["derive"] }
 email_address = "0.2"
-envconfig = "0.11.1"
 humantime = "2"
 froodi = { version = "=1.0.0-beta.20", features = ["async", "thread_safe", "axum"] }
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }

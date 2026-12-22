@@ -1,32 +1,17 @@
 use anyhow::ensure;
 use clap::{Parser, Subcommand};
-use envconfig::Envconfig;
 use migration::{Migrator, MigratorTrait};
 use std::fs;
 use tokio::{net::TcpListener, signal};
 use tracing_subscriber::EnvFilter;
 use user_service::{
-    di,
-    infra::{
-        db::DatabaseConfig,
-        jwt_manager::{HmacJwtManager, JwtConfig},
-    },
-    openapi_yaml,
+    config::{load_config, load_database_config, load_log_filter},
+    di, openapi_yaml,
     presentation::api,
 };
 
-#[derive(Envconfig)]
-struct LoggingConfig {
-    #[envconfig(from = "RUST_LOG", default = "info")]
-    filter: EnvFilter,
-}
-
-fn init_logging() -> anyhow::Result<()> {
-    let config = LoggingConfig::init_from_env()?;
-    tracing_subscriber::fmt()
-        .with_env_filter(config.filter)
-        .init();
-    Ok(())
+fn init_logging(filter: EnvFilter) {
+    tracing_subscriber::fmt().with_env_filter(filter).init();
 }
 
 #[derive(Parser)]
@@ -56,18 +41,16 @@ async fn main() -> anyhow::Result<()> {
             "OpenAPI is stale. Run just openapi"
         ),
         Command::Migrate => {
-            init_logging()?;
-            let db = DatabaseConfig::init_from_env()?.connect().await?;
+            init_logging(load_log_filter()?);
+            let db = load_database_config()?.connect().await?;
             Migrator::up(&db, None).await?;
             db.close().await?;
         }
         Command::Api => {
-            init_logging()?;
-            let http = api::HttpConfig::init_from_env()?;
-            let addr = http.addr;
-            let jwt = HmacJwtManager::new(JwtConfig::init_from_env()?)?;
-            let db = DatabaseConfig::init_from_env()?.connect().await?;
-            let container = di::init(db.clone(), http, jwt)
+            let config = load_config()?;
+            init_logging(config.log_filter.clone());
+            let addr = config.http.addr;
+            let container = di::init(config)
                 .await
                 .map_err(|err| anyhow::anyhow!("Dependency initialization failed: {err}"))?;
             let listener = TcpListener::bind(addr).await?;
@@ -76,7 +59,6 @@ async fn main() -> anyhow::Result<()> {
                 .with_graceful_shutdown(shutdown())
                 .await;
             container.close().await;
-            db.close().await?;
             result?;
         }
     }

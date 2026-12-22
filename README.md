@@ -73,7 +73,9 @@ for the same behavior.
 | `SECURE_COOKIES` | `true` | Require HTTPS for cookies. Local Compose and `just run` default to `false` for HTTP. |
 | `RUST_LOG` | `info` | Tracing filter, for example `info,tower_http=debug`. |
 
-Each component declares its typed settings with `envconfig`. Durations use
+Each component defines its own settings type. The `load_config()` function in
+`src/user-service/config.rs` reads and validates the environment, then `main`
+passes the resulting `Config` to Froodi in application scope. Durations use
 `humantime` syntax and must resolve to positive whole seconds. The refresh
 lifetime must exceed the access lifetime and cannot exceed 365 days. For example,
 to use a 90-minute access token and a one-day session, set these in

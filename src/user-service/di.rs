@@ -1,15 +1,17 @@
-use crate::{infra::jwt_manager::HmacJwtManager, presentation::api::HttpConfig};
+use crate::config::Config;
 use froodi::async_impl::{Container, TypedContainer, TypedContainerExt as _};
 use froodi::{ResolveErrorKind, fragment, registry};
 use sea_orm::DatabaseConnection;
 
-#[fragment(pub infrastructure(database, http, jwt))]
+#[fragment(pub infrastructure(config))]
 registry! {
     use axum::http::request::Parts;
     use std::sync::Arc;
     use froodi::{DefaultScope::{App, Request}, Inject, InjectCustom, instance};
     use tokio::sync::Semaphore;
+    use sea_orm::DatabaseConnection;
     use crate::{
+        config::Config,
         application::{admin::access_control::AdminAccessControl, user::access_control::UserAccessControl},
         domain::{admin::AdminService, user::UserService},
         infra::{
@@ -23,9 +25,19 @@ registry! {
         },
     };
     scope(App) [
-        provide(instance(http)),
-        provide(instance(database)),
-        provide(instance(jwt)),
+        provide(instance(config)),
+        provide(|Inject(config): Inject<Config>| Ok(config.http.clone())),
+        provide(|Inject(config): Inject<Config>| Ok(HmacJwtManager::new(&config.jwt))),
+        provide(
+            |Inject(config): Inject<Config>| async move {
+                Ok(config.database.connect().await?)
+            },
+            finalizer = |pool: Arc<DatabaseConnection>| async move {
+                if let Err(error) = pool.close_by_ref().await {
+                    tracing::error!(%error, "Failed to close database pool");
+                }
+            },
+        ),
         provide(|| Ok(ArgonPasswords { semaphore: Arc::new(Semaphore::new(4)) })),
     ],
     scope(Request) [
@@ -193,13 +205,9 @@ registry! {
     ],
 }
 
-pub async fn init(
-    database: DatabaseConnection,
-    http: HttpConfig,
-    jwt: HmacJwtManager,
-) -> Result<Container, ResolveErrorKind> {
+pub async fn init(config: Config) -> Result<Container, ResolveErrorKind> {
     let container = TypedContainer::new(registry! {
-        extend_fragment(infrastructure!(database,http,jwt), handlers!()),
+        extend_fragment(infrastructure!(config), handlers!()),
     });
     container.get::<DatabaseConnection>().await?;
     Ok(container.into_container())

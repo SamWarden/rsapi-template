@@ -1,6 +1,6 @@
-use envconfig::Envconfig;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde_json::Value;
+use std::time::Duration;
 use user_service::{
     application::auth::Identity,
     infra::jwt_manager::{HmacJwtManager, JwtConfig},
@@ -12,8 +12,13 @@ use uuid::Uuid;
 fn tokens_contain_only_identity_and_token_metadata() {
     let secret = Uuid::new_v4().to_string();
     let key = DecodingKey::from_secret(secret.as_bytes());
-    let config = JwtConfig::init_from_hashmap(&[("JWT_SECRET".into(), secret)].into()).unwrap();
-    let jwt = HmacJwtManager::new(config).unwrap();
+    let config = JwtConfig::new(
+        secret.into(),
+        Duration::from_secs(1800),
+        Duration::from_secs(86400),
+    )
+    .unwrap();
+    let jwt = HmacJwtManager::new(&config);
     let identity = Identity {
         user_id: Uuid::new_v4(),
         session_id: Uuid::new_v4(),
