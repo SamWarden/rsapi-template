@@ -1,4 +1,5 @@
-use crate::application::{QueryHandler, user::UserContext};
+use crate::application::user::UserContext;
+use crate::interface::handler::QueryHandler;
 use crate::{
     application::user::dto::{Filters, Page},
     domain::errors::{Error, Result},

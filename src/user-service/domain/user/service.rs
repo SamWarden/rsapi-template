@@ -1,5 +1,6 @@
-use super::{Status, User, UserRepo};
+use super::{Status, User};
 use crate::domain::errors::{Error, Result};
+use crate::interface::repo::user::UserRepo;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -31,28 +32,6 @@ impl UserService<'_> {
         email_address::EmailAddress::parse_with_options(email, options)
             .map_err(|_| Error::InvalidEmail)?;
         Ok(email.to_owned())
-    }
-
-    fn name(raw: String) -> Result<String> {
-        let name = raw.trim();
-        if name.is_empty() {
-            return Err(Error::InvalidProfile);
-        }
-        Ok(name.to_owned())
-    }
-
-    async fn ensure_username_available(&self, username: &str) -> Result<()> {
-        if username.len() < 5
-            || !username
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
-        {
-            return Err(Error::InvalidUsername);
-        }
-        if self.user_repo.username_exists(username).await? {
-            return Err(Error::UsernameTaken);
-        }
-        Ok(())
     }
 
     pub async fn create(&self, input: NewUser) -> Result<User> {
@@ -95,6 +74,28 @@ impl UserService<'_> {
             user.status = status;
             user.updated_at = OffsetDateTime::now_utc();
             self.user_repo.save(&user).await?;
+        }
+        Ok(())
+    }
+
+    fn name(raw: String) -> Result<String> {
+        let name = raw.trim();
+        if name.is_empty() {
+            return Err(Error::InvalidProfile);
+        }
+        Ok(name.to_owned())
+    }
+
+    async fn ensure_username_available(&self, username: &str) -> Result<()> {
+        if username.len() < 5
+            || !username
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        {
+            return Err(Error::InvalidUsername);
+        }
+        if self.user_repo.username_exists(username).await? {
+            return Err(Error::UsernameTaken);
         }
         Ok(())
     }

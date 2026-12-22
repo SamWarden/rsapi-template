@@ -1,5 +1,6 @@
-use crate::application::{QueryHandler, user::UserContext};
+use crate::application::user::UserContext;
 use crate::domain::{errors::Result, user::User};
+use crate::interface::handler::QueryHandler;
 use std::sync::Arc;
 use uuid::Uuid;
 

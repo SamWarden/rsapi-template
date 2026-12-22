@@ -1,8 +1,8 @@
-use super::AdminRepo;
 use crate::domain::{
     errors::{Error, Result},
-    user::{NewUser, User, UserRepo, UserService},
+    user::{NewUser, User, UserService},
 };
+use crate::interface::repo::{admin::AdminRepo, user::UserRepo};
 
 pub struct AdminService<'a> {
     pub user_repo: &'a dyn UserRepo,

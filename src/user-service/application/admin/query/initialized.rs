@@ -1,6 +1,6 @@
 use crate::{
-    application::{QueryHandler, db::Transactions},
     domain::errors::Result,
+    interface::{handler::QueryHandler, tx_manager::Transactions},
 };
 use serde::Serialize;
 use utoipa::ToSchema;

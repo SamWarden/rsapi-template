@@ -1,6 +1,6 @@
 use crate::{
-    application::auth::PasswordHasher,
     domain::errors::{Error, Result},
+    interface::password_hasher::PasswordHasher,
 };
 use argon2::{
     Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier,
@@ -12,26 +12,6 @@ use tokio::{sync::Semaphore, task::spawn_blocking};
 
 pub struct ArgonPasswords {
     pub semaphore: Arc<Semaphore>,
-}
-
-impl ArgonPasswords {
-    async fn run<T: Send + 'static>(
-        &self,
-        work: impl FnOnce() -> Result<T> + Send + 'static,
-    ) -> Result<T> {
-        let permit = self
-            .semaphore
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(anyhow::Error::from)?;
-        spawn_blocking(move || {
-            let _permit = permit;
-            work()
-        })
-        .await
-        .map_err(anyhow::Error::from)?
-    }
 }
 
 #[async_trait]
@@ -56,5 +36,25 @@ impl PasswordHasher for ArgonPasswords {
                 .map_err(|_| Error::InvalidCredentials)
         })
         .await
+    }
+}
+
+impl ArgonPasswords {
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let permit = self
+            .semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(anyhow::Error::from)?;
+        spawn_blocking(move || {
+            let _permit = permit;
+            work()
+        })
+        .await
+        .map_err(anyhow::Error::from)?
     }
 }

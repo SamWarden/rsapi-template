@@ -1,8 +1,9 @@
-use crate::application::{CommandHandler, user::UserContext};
+use crate::application::user::UserContext;
 use crate::domain::{
     errors::{Error, Result},
     user::{Status, UserService},
 };
+use crate::interface::handler::CommandHandler;
 use std::sync::Arc;
 use uuid::Uuid;
 

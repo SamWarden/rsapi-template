@@ -176,9 +176,20 @@ The source root is `src/user-service`. Start with `presentation/api` for HTTP
 routing, cookies, error mapping and OpenAPI. Each use case lives in a feature's
 `application/*/command` or `application/*/query` module. Commands obtain
 transaction-scoped repositories from `TxManager`. Queries use shared readers.
+The `interface` module defines traits for handlers, authentication and transactions.
+Repository traits live in `interface/repo` and reader traits in `interface/reader`.
 Business rules live in `domain`, adapters in `infra` and dependency registrations
 in `di.rs`. Add schema changes to the `migration` crate and regenerate
 `openapi.yaml` after changing the HTTP contract.
+
+Keep `mod.rs` files limited to module declarations and re-exports. Put
+implementations in modules named for their purpose.
+
+Place public methods before private helpers for each type. Follow the same
+order for module functions. Restricted visibility such as `pub(crate)` counts
+as public for this rule. The rule skips trait implementations.
+Both `just fmt` and `just lint` run the formatting test after rustfmt.
+Move any reported methods manually. CI runs the same test with `cargo test`.
 
 CI checks formatting, Clippy, tests and OpenAPI drift. A separate job builds
 the release image and checks the running Compose stack.

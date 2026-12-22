@@ -1,4 +1,3 @@
-use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::auth::Identity;
@@ -27,9 +26,4 @@ impl Principal {
             }
         }
     }
-}
-
-#[async_trait]
-pub trait IdentityProvider: Send + Sync {
-    async fn current(&self, access_token: &str) -> Result<Principal>;
 }

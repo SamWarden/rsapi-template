@@ -1,9 +1,10 @@
 use crate::{
-    application::auth::{AuthResult, Identity, JwtManager},
+    application::auth::{AuthResult, Identity},
     domain::{
         errors::{Error, Result},
         session::Session,
     },
+    interface::jwt_manager::JwtManager,
 };
 use anyhow::ensure;
 use envconfig::Envconfig;
@@ -72,35 +73,6 @@ impl HmacJwtManager {
             verification: DecodingKey::from_secret(bytes),
         })
     }
-
-    fn sign(&self, identity: Identity, kind: Kind, expires: OffsetDateTime) -> Result<String> {
-        let claims = Claims {
-            sub: identity.user_id,
-            sid: identity.session_id,
-            jti: Uuid::new_v4(),
-            exp: expires.unix_timestamp(),
-            kind,
-        };
-        Ok(
-            encode(&Header::new(Algorithm::HS256), &claims, &self.signing)
-                .map_err(anyhow::Error::from)?,
-        )
-    }
-
-    fn verify(&self, token: &str, expected: Kind) -> Result<Identity> {
-        let mut validation = Validation::new(Algorithm::HS256);
-        validation.leeway = 0;
-        let claims = decode::<Claims>(token, &self.verification, &validation)
-            .map_err(|_| Error::Unauthorized)?
-            .claims;
-        if claims.kind != expected || claims.exp <= OffsetDateTime::now_utc().unix_timestamp() {
-            return Err(Error::Unauthorized);
-        }
-        Ok(Identity {
-            user_id: claims.sub,
-            session_id: claims.sid,
-        })
-    }
 }
 
 impl JwtManager for HmacJwtManager {
@@ -137,5 +109,36 @@ impl JwtManager for HmacJwtManager {
 
     fn fingerprint(&self, token: &str) -> Vec<u8> {
         Sha256::digest(token.as_bytes()).to_vec()
+    }
+}
+
+impl HmacJwtManager {
+    fn sign(&self, identity: Identity, kind: Kind, expires: OffsetDateTime) -> Result<String> {
+        let claims = Claims {
+            sub: identity.user_id,
+            sid: identity.session_id,
+            jti: Uuid::new_v4(),
+            exp: expires.unix_timestamp(),
+            kind,
+        };
+        Ok(
+            encode(&Header::new(Algorithm::HS256), &claims, &self.signing)
+                .map_err(anyhow::Error::from)?,
+        )
+    }
+
+    fn verify(&self, token: &str, expected: Kind) -> Result<Identity> {
+        let mut validation = Validation::new(Algorithm::HS256);
+        validation.leeway = 0;
+        let claims = decode::<Claims>(token, &self.verification, &validation)
+            .map_err(|_| Error::Unauthorized)?
+            .claims;
+        if claims.kind != expected || claims.exp <= OffsetDateTime::now_utc().unix_timestamp() {
+            return Err(Error::Unauthorized);
+        }
+        Ok(Identity {
+            user_id: claims.sub,
+            session_id: claims.sid,
+        })
     }
 }

@@ -1,10 +1,8 @@
 use crate::application::user::dto::Registration;
 use crate::{
-    application::{
-        CommandHandler,
-        auth::{AuthContext, AuthResult},
-    },
+    application::auth::{AuthContext, AuthResult},
     domain::{errors::Result, user::UserService},
+    interface::handler::CommandHandler,
 };
 use std::sync::Arc;
 

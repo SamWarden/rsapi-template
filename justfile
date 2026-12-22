@@ -36,9 +36,11 @@ test:
 
 fmt:
     cargo fmt --all
+    cargo test --locked --test formatting
 
 lint:
     cargo fmt --all -- --check
+    cargo test --locked --test formatting
     cargo clippy --workspace --locked --all-targets -- -D warnings
 
 openapi:

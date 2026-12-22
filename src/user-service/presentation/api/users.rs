@@ -7,7 +7,6 @@ use super::{
 use crate::application::user::dto::Registration;
 use crate::{
     application::{
-        CommandHandler, QueryHandler,
         admin::{
             command::initialize::{InitializeHandler, InitializedAdmin},
             query::initialized::{Initialized, InitializedHandler},
@@ -28,6 +27,7 @@ use crate::{
         errors::Result,
         user::{Status, User},
     },
+    interface::handler::{CommandHandler, QueryHandler},
 };
 use axum::{
     Json, Router,

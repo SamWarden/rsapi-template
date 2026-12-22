@@ -1,9 +1,7 @@
 use crate::{
-    application::{
-        CommandHandler,
-        auth::{AuthContext, AuthResult},
-    },
+    application::auth::{AuthContext, AuthResult},
     domain::errors::Result,
+    interface::handler::CommandHandler,
 };
 use std::sync::Arc;
 

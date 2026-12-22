@@ -2,10 +2,13 @@ use super::{
     reader::SeaOrmUserReader,
     repos::{Admins, Sessions, Users},
 };
-use crate::domain::admin::AdminRepo;
 use crate::{
-    application::db::{ActiveTxManager, TxManager, UserReader},
-    domain::{errors::Result, session::SessionRepo, user::UserRepo},
+    domain::errors::Result,
+    interface::{
+        reader::user::UserReader,
+        repo::{admin::AdminRepo, session::SessionRepo, user::UserRepo},
+        tx_manager::{ActiveTxManager, TxManager},
+    },
 };
 use async_trait::async_trait;
 use sea_orm::{DatabaseConnection, DatabaseTransaction, TransactionTrait};

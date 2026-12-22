@@ -1,7 +1,8 @@
 use crate::application::user::dto::Registration;
 use crate::{
-    application::{CommandHandler, auth::AuthContext},
+    application::auth::AuthContext,
     domain::{admin::AdminService, errors::Result},
+    interface::handler::CommandHandler,
 };
 use serde::Serialize;
 use std::sync::Arc;

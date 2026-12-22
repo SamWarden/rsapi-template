@@ -1,17 +1,12 @@
+use crate::{
+    domain::errors::Result,
+    interface::{
+        reader::user::UserReader,
+        repo::{admin::AdminRepo, session::SessionRepo, user::UserRepo},
+    },
+};
 use async_trait::async_trait;
 use std::sync::Arc;
-use uuid::Uuid;
-
-use super::{
-    auth::Identity,
-    user::{dto::Page, query::get_users::ListUsers},
-};
-use crate::domain::{
-    admin::AdminRepo,
-    errors::Result,
-    session::SessionRepo,
-    user::{User, UserRepo},
-};
 
 pub type Transactions = Arc<Box<dyn TxManager>>;
 
@@ -28,13 +23,4 @@ pub trait ActiveTxManager: Send + Sync {
     fn sessions(&self) -> Box<dyn SessionRepo + '_>;
     fn admins(&self) -> Box<dyn AdminRepo + '_>;
     async fn commit(self: Box<Self>) -> Result<()>;
-}
-
-#[async_trait]
-pub trait UserReader: Send + Sync {
-    async fn credentials(&self, email: &str) -> Result<(Uuid, String)>;
-    async fn initialized(&self) -> Result<bool>;
-    async fn authenticate(&self, identity: Identity) -> Result<bool>;
-    async fn get(&self, id: Uuid) -> Result<User>;
-    async fn list(&self, query: ListUsers) -> Result<Page>;
 }

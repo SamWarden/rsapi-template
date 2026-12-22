@@ -1,10 +1,9 @@
 use crate::{
-    application::{
-        access_control::{IdentityProvider, Principal},
-        auth::JwtManager,
-        db::Transactions,
-    },
+    application::access_control::Principal,
     domain::errors::Result,
+    interface::{
+        identity_provider::IdentityProvider, jwt_manager::JwtManager, tx_manager::Transactions,
+    },
 };
 use async_trait::async_trait;
 use std::sync::Arc;

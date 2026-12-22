@@ -2,7 +2,6 @@ use super::users::{self, Column, Entity};
 use crate::{
     application::{
         auth::Identity,
-        db::UserReader,
         user::{
             dto::{Order, Page, Pagination, SortBy},
             query::get_users::ListUsers,
@@ -12,6 +11,7 @@ use crate::{
         errors::{Error, Result},
         user::User,
     },
+    interface::reader::user::UserReader,
 };
 use async_trait::async_trait;
 use sea_orm::{

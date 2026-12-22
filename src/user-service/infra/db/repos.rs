@@ -1,11 +1,11 @@
 use super::users::{Entity, status};
 use crate::{
-    domain::admin::AdminRepo,
     domain::{
         errors::{Error, Result},
-        session::{Session, SessionRepo},
-        user::{User, UserRepo},
+        session::Session,
+        user::User,
     },
+    interface::repo::{admin::AdminRepo, session::SessionRepo, user::UserRepo},
 };
 use async_trait::async_trait;
 use sea_orm::{ConnectionTrait, DatabaseTransaction, EntityTrait, QuerySelect, raw_sql};

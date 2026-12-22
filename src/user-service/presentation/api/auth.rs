@@ -2,7 +2,6 @@ use super::{HttpConfig, errors::ApiError, extractors::Json as Body};
 use crate::application::user::dto::Registration;
 use crate::{
     application::{
-        CommandHandler,
         auth::{
             AuthResult, Identity,
             command::{
@@ -14,6 +13,7 @@ use crate::{
         user::command::create_user::CreateUserHandler,
     },
     domain::errors::Result,
+    interface::handler::CommandHandler,
 };
 use axum::{Json, Router, http::StatusCode, routing::post};
 use axum_extra::extract::{
@@ -22,6 +22,8 @@ use axum_extra::extract::{
 };
 use froodi::{Inject, InjectTransient};
 use time::Duration;
+
+type LoginResponse = (StatusCode, CookieJar, Json<Identity>);
 
 pub fn router() -> Router {
     Router::new()
@@ -35,41 +37,6 @@ pub fn access(jar: &CookieJar) -> &str {
     jar.get("access_token")
         .map(Cookie::value)
         .unwrap_or_default()
-}
-
-fn cookies(cfg: &HttpConfig, tokens: Option<AuthResult>) -> CookieJar {
-    let (access, refresh, access_ttl, refresh_ttl) = match tokens {
-        Some(pair) => (
-            pair.access_token,
-            pair.refresh_token,
-            pair.access_ttl,
-            pair.refresh_ttl,
-        ),
-        None => (String::new(), String::new(), Duration::ZERO, Duration::ZERO),
-    };
-    let cookie = |name, value, path, ttl| {
-        Cookie::build((name, value))
-            .http_only(true)
-            .secure(cfg.secure_cookies)
-            .same_site(SameSite::Lax)
-            .path(path)
-            .max_age(ttl)
-            .build()
-    };
-    CookieJar::new()
-        .add(cookie("access_token", access, "/", access_ttl))
-        .add(cookie(
-            "refresh_token",
-            refresh,
-            "/api/v1/auth/refresh",
-            refresh_ttl,
-        ))
-}
-
-type LoginResponse = (StatusCode, CookieJar, Json<Identity>);
-fn signed_in(cfg: &HttpConfig, tokens: AuthResult, status: StatusCode) -> LoginResponse {
-    let identity = tokens.identity;
-    (status, cookies(cfg, Some(tokens)), Json(identity))
 }
 
 /// Register and set both HttpOnly cookies.
@@ -134,4 +101,38 @@ pub async fn logout(
 ) -> Result<(StatusCode, CookieJar)> {
     handler.handle(access(&jar)).await?;
     Ok((StatusCode::NO_CONTENT, cookies(&cfg, None)))
+}
+
+fn cookies(cfg: &HttpConfig, tokens: Option<AuthResult>) -> CookieJar {
+    let (access, refresh, access_ttl, refresh_ttl) = match tokens {
+        Some(pair) => (
+            pair.access_token,
+            pair.refresh_token,
+            pair.access_ttl,
+            pair.refresh_ttl,
+        ),
+        None => (String::new(), String::new(), Duration::ZERO, Duration::ZERO),
+    };
+    let cookie = |name, value, path, ttl| {
+        Cookie::build((name, value))
+            .http_only(true)
+            .secure(cfg.secure_cookies)
+            .same_site(SameSite::Lax)
+            .path(path)
+            .max_age(ttl)
+            .build()
+    };
+    CookieJar::new()
+        .add(cookie("access_token", access, "/", access_ttl))
+        .add(cookie(
+            "refresh_token",
+            refresh,
+            "/api/v1/auth/refresh",
+            refresh_ttl,
+        ))
+}
+
+fn signed_in(cfg: &HttpConfig, tokens: AuthResult, status: StatusCode) -> LoginResponse {
+    let identity = tokens.identity;
+    (status, cookies(cfg, Some(tokens)), Json(identity))
 }

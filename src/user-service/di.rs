@@ -9,8 +9,18 @@ registry! {
     use froodi::{DefaultScope::App, Inject, boxed, instance};
     use tokio::sync::Semaphore;
     use crate::{
-        application::{db::TxManager,access_control::IdentityProvider,auth::{JwtManager,PasswordHasher,AuthContext},user::UserContext},
-        infra::{db::tx_manager::SeaOrmTxManager,identity_provider::JwtIdentityProvider,passwords::ArgonPasswords},
+        application::{auth::AuthContext, user::UserContext},
+        infra::{
+            db::tx_manager::SeaOrmTxManager,
+            identity_provider::JwtIdentityProvider,
+            passwords::ArgonPasswords,
+        },
+        interface::{
+            identity_provider::IdentityProvider,
+            jwt_manager::JwtManager,
+            password_hasher::PasswordHasher,
+            tx_manager::TxManager,
+        },
     };
     scope(App) [
         provide(instance(http)),

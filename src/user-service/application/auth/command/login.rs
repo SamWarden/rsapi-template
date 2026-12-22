@@ -1,9 +1,7 @@
 use crate::{
-    application::{
-        CommandHandler,
-        auth::{AuthContext, AuthResult},
-    },
+    application::auth::{AuthContext, AuthResult},
     domain::{errors::Result, user::UserService},
+    interface::handler::CommandHandler,
 };
 use serde::Deserialize;
 use std::sync::Arc;

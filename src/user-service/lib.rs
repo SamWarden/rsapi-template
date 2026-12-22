@@ -2,9 +2,7 @@ pub mod application;
 pub mod di;
 pub mod domain;
 pub mod infra;
+pub mod interface;
 pub mod presentation;
 
-pub fn openapi_yaml() -> String {
-    use utoipa::OpenApi;
-    serde_yaml::to_string(&presentation::api::ApiDoc::openapi()).expect("serialize OpenAPI")
-}
+pub use presentation::api::openapi_yaml;
