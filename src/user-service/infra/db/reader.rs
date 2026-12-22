@@ -20,13 +20,15 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-pub struct SeaOrmUserReader<'a>(pub &'a DatabaseConnection);
+pub struct SeaOrmUserReader<'a> {
+    pub connection: &'a DatabaseConnection,
+}
 
 #[async_trait]
 impl UserReader for SeaOrmUserReader<'_> {
     async fn credentials(&self, email: &str) -> Result<(Uuid, String)> {
         let row = self
-            .0
+            .connection
             .query_one_raw(raw_sql!(
                 Postgres,
                 "SELECT id, password_hash FROM users WHERE lower(email) = lower({email})"
@@ -38,7 +40,7 @@ impl UserReader for SeaOrmUserReader<'_> {
 
     async fn initialized(&self) -> Result<bool> {
         Ok(self
-            .0
+            .connection
             .query_one_raw(raw_sql!(Postgres, "SELECT 1 FROM admins LIMIT 1"))
             .await?
             .is_some())
@@ -46,7 +48,7 @@ impl UserReader for SeaOrmUserReader<'_> {
 
     async fn authenticate(&self, identity: Identity) -> Result<bool> {
         let row = self
-            .0
+            .connection
             .query_one_raw(raw_sql!(
                 Postgres,
                 "SELECT EXISTS(SELECT 1 FROM admins a WHERE a.user_id = u.id) AS is_admin
@@ -61,7 +63,7 @@ impl UserReader for SeaOrmUserReader<'_> {
 
     async fn get(&self, id: Uuid) -> Result<User> {
         Entity::find_by_id(id)
-            .one(self.0)
+            .one(self.connection)
             .await?
             .map(Into::into)
             .ok_or(Error::UserNotFound)
@@ -84,7 +86,7 @@ impl UserReader for SeaOrmUserReader<'_> {
         if !f.status.is_empty() {
             query = query.filter(Column::Status.is_in(f.status.into_iter().map(users::status)));
         }
-        let total = query.clone().count(self.0).await?;
+        let total = query.clone().count(self.connection).await?;
         let column = match f.sort_by {
             SortBy::Id => Column::Id,
             SortBy::Email => Column::Email,
@@ -105,7 +107,7 @@ impl UserReader for SeaOrmUserReader<'_> {
         let data = query
             .limit(f.limit)
             .offset(f.offset)
-            .all(self.0)
+            .all(self.connection)
             .await?
             .into_iter()
             .map(User::from)

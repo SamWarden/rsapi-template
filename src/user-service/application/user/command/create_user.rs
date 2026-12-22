@@ -17,7 +17,11 @@ impl CommandHandler<Registration> for CreateUserHandler {
     async fn handle(&self, input: Registration) -> Result<AuthResult> {
         let input = self.ctx.prepare_registration(input).await?;
         let tx = self.ctx.tx.begin().await?;
-        let user = UserService(&*tx.users()).create(input).await?;
+        let user = UserService {
+            user_repo: tx.users().as_ref(),
+        }
+        .create(input)
+        .await?;
         let auth = self.ctx.start_session(&*tx, user.id).await?;
         tx.commit().await?;
         tracing::info!(user_id = %user.id, "User registered");

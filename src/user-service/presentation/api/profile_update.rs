@@ -12,9 +12,8 @@ pub struct ProfileUpdateRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(nullable = false)]
     first_name: Option<String>,
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<String>)]
-    last_name: Option<Option<String>>,
+    /// Replaces the surname. Omit or send null to clear it.
+    last_name: Option<String>,
 }
 
 impl From<ProfileUpdateRequest> for ProfileUpdate {
@@ -27,9 +26,6 @@ impl From<ProfileUpdateRequest> for ProfileUpdate {
     }
 }
 
-// Serde supplies the default for omitted fields. Only last_name accepts an explicit null.
-fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
+fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }

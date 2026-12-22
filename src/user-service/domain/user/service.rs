@@ -14,11 +14,12 @@ pub struct NewUser {
 pub struct ProfileUpdate {
     pub username: Option<String>,
     pub first_name: Option<String>,
-    /// None keeps the current surname. Some(None) clears it.
-    pub last_name: Option<Option<String>>,
+    pub last_name: Option<String>,
 }
 
-pub struct UserService<'a>(pub &'a dyn UserRepo);
+pub struct UserService<'a> {
+    pub user_repo: &'a dyn UserRepo,
+}
 
 impl UserService<'_> {
     pub fn email(raw: &str) -> Result<String> {
@@ -48,7 +49,7 @@ impl UserService<'_> {
         {
             return Err(Error::InvalidUsername);
         }
-        if self.0.username_exists(username).await? {
+        if self.user_repo.username_exists(username).await? {
             return Err(Error::UsernameTaken);
         }
         Ok(())
@@ -67,15 +68,12 @@ impl UserService<'_> {
             created_at: now,
             updated_at: now,
         };
-        self.0.add(&user, &input.password_hash).await?;
+        self.user_repo.add(&user, &input.password_hash).await?;
         Ok(user)
     }
 
     pub async fn update(&self, id: Uuid, input: ProfileUpdate) -> Result<User> {
-        if input.username.is_none() && input.first_name.is_none() && input.last_name.is_none() {
-            return Err(Error::InvalidProfile);
-        }
-        let mut user = self.0.acquire(id).await?;
+        let mut user = self.user_repo.acquire(id).await?;
         if let Some(username) = input.username
             && user.username != username
         {
@@ -85,20 +83,18 @@ impl UserService<'_> {
         if let Some(name) = input.first_name {
             user.first_name = Self::name(name)?;
         }
-        if let Some(name) = input.last_name {
-            user.last_name = name.map(Self::name).transpose()?;
-        }
+        user.last_name = input.last_name.map(Self::name).transpose()?;
         user.updated_at = OffsetDateTime::now_utc();
-        self.0.save(&user).await?;
+        self.user_repo.save(&user).await?;
         Ok(user)
     }
 
     pub async fn set_status(&self, id: Uuid, status: Status) -> Result<()> {
-        let mut user = self.0.acquire(id).await?;
+        let mut user = self.user_repo.acquire(id).await?;
         if user.status != status {
             user.status = status;
             user.updated_at = OffsetDateTime::now_utc();
-            self.0.save(&user).await?;
+            self.user_repo.save(&user).await?;
         }
         Ok(())
     }

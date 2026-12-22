@@ -722,6 +722,7 @@ components:
           type:
           - string
           - 'null'
+          description: Replaces the surname. Omit or send null to clear it.
         username:
           type: string
           pattern: ^[A-Za-z0-9_]{5,}$

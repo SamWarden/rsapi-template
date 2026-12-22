@@ -74,8 +74,18 @@ async fn signup_login_and_profile(c: Client) {
         )
         .await
         .expect(200);
-    assert_eq!(updated.body["last_name"], "Lovelace");
+    assert!(updated.body["last_name"].is_null());
     assert_eq!(updated.body["first_name"], "Ann");
+    let renamed = c
+        .send(
+            "PUT",
+            "/users/me",
+            login.access(),
+            json!({"last_name":"Byron"}),
+        )
+        .await
+        .expect(200);
+    assert_eq!(renamed.body["last_name"], "Byron");
     c.send(
         "PUT",
         "/users/me",
@@ -142,7 +152,7 @@ async fn unique_profiles(c: Client) {
         json!({"first_name":null,"username":"other"}),
         json!({"status":"inactive"}),
         json!({"email":"other@example.org"}),
-        json!({}),
+        json!({"last_name":"  "}),
     ] {
         c.send("PUT", "/users/me", alice.access(), invalid)
             .await
@@ -287,6 +297,10 @@ async fn admin_user_lifecycle(c: Client) {
     let profile = c.get(&path, admin.access()).await.expect(200).body;
     assert_eq!(profile["username"], "user_2");
     assert_eq!(profile["last_name"], "Lee");
+    c.send("PUT", &path, admin.access(), json!({"last_name":null}))
+        .await
+        .expect(200);
+    assert!(c.get(&path, admin.access()).await.expect(200).body["last_name"].is_null());
     c.post(
         &format!("/users/{}/deactivate", admin.id()),
         admin.access(),

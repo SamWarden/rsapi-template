@@ -99,7 +99,9 @@ impl Fixture {
                 let jwt =
                     HmacJwtManager::new(JwtConfig::init_from_hashmap(&vars).unwrap()).unwrap();
                 let container = di::init(db.clone(), http, jwt).await.unwrap();
-                let client = Client(api::router(container.clone()));
+                let client = Client {
+                    router: api::router(container.clone()),
+                };
                 // Await the test task before propagating a panic so cleanup still runs.
                 let result = tokio::spawn(test(client)).await;
                 container.close().await;
@@ -114,7 +116,9 @@ impl Fixture {
     }
 }
 
-pub struct Client(Router);
+pub struct Client {
+    router: Router,
+}
 pub struct Reply {
     pub status: u16,
     pub body: Value,
@@ -172,7 +176,7 @@ impl Client {
                 Body::from(body.to_string())
             })
             .unwrap();
-        let response = self.0.clone().oneshot(request).await.unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         let cookies = response
             .headers()

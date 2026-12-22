@@ -15,9 +15,9 @@ registry! {
     scope(App) [
         provide(instance(http)),
         provide(instance(database)),
-        provide(|Inject(pool)| async move { Ok(boxed!(SeaOrmTxManager(pool); TxManager)) }),
+        provide(|Inject(pool)| async move { Ok(boxed!(SeaOrmTxManager { pool }; TxManager)) }),
         provide(move || Ok(boxed!(jwt.clone(); JwtManager))),
-        provide(|| Ok(boxed!(ArgonPasswords(Arc::new(Semaphore::new(4))); PasswordHasher))),
+        provide(|| Ok(boxed!(ArgonPasswords { semaphore: Arc::new(Semaphore::new(4)) }; PasswordHasher))),
         provide(|Inject(jwt), Inject(tx)| async move { Ok(boxed!(JwtIdentityProvider {jwt,tx}; IdentityProvider)) }),
         provide(|Inject(tx), Inject(jwt), Inject(passwords)| async move { Ok(AuthContext {tx,jwt,passwords}) }),
         provide(|Inject(tx), Inject(identity)| async move { Ok(UserContext {tx,identity}) }),

@@ -79,7 +79,7 @@ fn signed_in(cfg: &HttpConfig, tokens: AuthResult, status: StatusCode) -> LoginR
 pub async fn signup(
     InjectTransient(handler): InjectTransient<CreateUserHandler>,
     Inject(cfg): Inject<HttpConfig>,
-    Body(input): Body<Registration>,
+    Body { value: input }: Body<Registration>,
 ) -> Result<LoginResponse> {
     Ok(signed_in(
         &cfg,
@@ -95,7 +95,7 @@ pub async fn signup(
 pub async fn login(
     InjectTransient(handler): InjectTransient<LoginHandler>,
     Inject(cfg): Inject<HttpConfig>,
-    Body(input): Body<Login>,
+    Body { value: input }: Body<Login>,
 ) -> Result<LoginResponse> {
     Ok(signed_in(
         &cfg,

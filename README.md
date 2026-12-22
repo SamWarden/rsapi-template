@@ -124,10 +124,11 @@ Argon2id hashes. Usernames are case-sensitive and unique, with at least five
 ASCII letters, digits or underscores. The domain service checks availability,
 and a unique database constraint handles competing writes.
 
-Both PUT endpoints accept any nonempty subset of `username`, `first_name` and
-`last_name`. Omit a field to preserve it. Send `{"last_name":null}` to clear the
-surname. Names are trimmed and cannot be blank. Administrators cannot deactivate
-themselves. Reactivation never restores revoked sessions.
+Both PUT endpoints preserve omitted `username` and `first_name` fields.
+Each update replaces `last_name`. A string sets the surname. An omitted field
+or an explicit `null` clears it. Names are trimmed and cannot be blank.
+Administrators cannot deactivate themselves. Reactivation never restores
+revoked sessions.
 
 Both list endpoints accept repeated `user_id` and `status` parameters. Values
 within one filter are alternatives. Different filters are combined with AND.

@@ -63,7 +63,7 @@ pub async fn initialized(
     responses((status=201,body=InitializedAdmin),(status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn initialize(
     InjectTransient(handler): InjectTransient<InitializeHandler>,
-    Body(input): Body<Registration>,
+    Body { value: input }: Body<Registration>,
 ) -> Result<(StatusCode, Json<InitializedAdmin>)> {
     Ok((StatusCode::CREATED, Json(handler.handle(input).await?)))
 }
@@ -74,7 +74,7 @@ pub async fn initialize(
 pub async fn admins(
     InjectTransient(handler): InjectTransient<ListUsersHandler>,
     jar: CookieJar,
-    Query(filters): Query<Filters>,
+    Query { value: filters }: Query<Filters>,
 ) -> Result<Json<Page>> {
     handler
         .handle((
@@ -94,7 +94,7 @@ pub async fn admins(
 pub async fn users(
     InjectTransient(handler): InjectTransient<ListUsersHandler>,
     jar: CookieJar,
-    Query(filters): Query<Filters>,
+    Query { value: filters }: Query<Filters>,
 ) -> Result<Json<Page>> {
     handler
         .handle((
@@ -116,7 +116,7 @@ pub async fn me(
     jar: CookieJar,
 ) -> Result<Json<User>> {
     handler
-        .handle((access(&jar), GetUser(None)))
+        .handle((access(&jar), GetUser { target: None }))
         .await
         .map(Json)
 }
@@ -127,10 +127,16 @@ pub async fn me(
 pub async fn update_me(
     InjectTransient(handler): InjectTransient<UpdateUserHandler>,
     jar: CookieJar,
-    Body(input): Body<ProfileUpdateRequest>,
+    Body { value: input }: Body<ProfileUpdateRequest>,
 ) -> Result<Json<User>> {
     handler
-        .handle((access(&jar), UpdateUser(None, input.into())))
+        .handle((
+            access(&jar),
+            UpdateUser {
+                target: None,
+                profile: input.into(),
+            },
+        ))
         .await
         .map(Json)
 }
@@ -141,10 +147,10 @@ pub async fn update_me(
 pub async fn user(
     InjectTransient(handler): InjectTransient<GetUserHandler>,
     jar: CookieJar,
-    Path(id): Path<Uuid>,
+    Path { value: id }: Path<Uuid>,
 ) -> Result<Json<User>> {
     handler
-        .handle((access(&jar), GetUser(Some(id))))
+        .handle((access(&jar), GetUser { target: Some(id) }))
         .await
         .map(Json)
 }
@@ -155,11 +161,17 @@ pub async fn user(
 pub async fn update_user(
     InjectTransient(handler): InjectTransient<UpdateUserHandler>,
     jar: CookieJar,
-    Path(id): Path<Uuid>,
-    Body(input): Body<ProfileUpdateRequest>,
+    Path { value: id }: Path<Uuid>,
+    Body { value: input }: Body<ProfileUpdateRequest>,
 ) -> Result<Json<User>> {
     handler
-        .handle((access(&jar), UpdateUser(Some(id), input.into())))
+        .handle((
+            access(&jar),
+            UpdateUser {
+                target: Some(id),
+                profile: input.into(),
+            },
+        ))
         .await
         .map(Json)
 }
@@ -170,10 +182,16 @@ pub async fn update_user(
 pub async fn activate(
     InjectTransient(handler): InjectTransient<SetStatusHandler>,
     jar: CookieJar,
-    Path(id): Path<Uuid>,
+    Path { value: id }: Path<Uuid>,
 ) -> Result<StatusCode> {
     handler
-        .handle((access(&jar), SetStatus(id, Status::Active)))
+        .handle((
+            access(&jar),
+            SetStatus {
+                user_id: id,
+                status: Status::Active,
+            },
+        ))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -184,10 +202,16 @@ pub async fn activate(
 pub async fn deactivate(
     InjectTransient(handler): InjectTransient<SetStatusHandler>,
     jar: CookieJar,
-    Path(id): Path<Uuid>,
+    Path { value: id }: Path<Uuid>,
 ) -> Result<StatusCode> {
     handler
-        .handle((access(&jar), SetStatus(id, Status::Inactive)))
+        .handle((
+            access(&jar),
+            SetStatus {
+                user_id: id,
+                status: Status::Inactive,
+            },
+        ))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

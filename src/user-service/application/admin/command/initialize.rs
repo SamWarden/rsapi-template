@@ -23,8 +23,8 @@ impl CommandHandler<Registration> for InitializeHandler {
         let input = self.ctx.prepare_registration(input).await?;
         let tx = self.ctx.tx.begin().await?;
         let user = AdminService {
-            users: &*tx.users(),
-            admins: &*tx.admins(),
+            user_repo: tx.users().as_ref(),
+            admin_repo: tx.admins().as_ref(),
         }
         .initialize(input)
         .await?;

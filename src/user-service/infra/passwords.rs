@@ -10,7 +10,9 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use tokio::{sync::Semaphore, task::spawn_blocking};
 
-pub struct ArgonPasswords(pub Arc<Semaphore>);
+pub struct ArgonPasswords {
+    pub semaphore: Arc<Semaphore>,
+}
 
 impl ArgonPasswords {
     async fn run<T: Send + 'static>(
@@ -18,7 +20,7 @@ impl ArgonPasswords {
         work: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let permit = self
-            .0
+            .semaphore
             .clone()
             .acquire_owned()
             .await

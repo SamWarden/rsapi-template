@@ -10,7 +10,7 @@ pub enum Error {
     WeakPassword,
     #[error("Username must contain at least five ASCII letters, digits or underscores")]
     InvalidUsername,
-    #[error("Provide at least one profile field. Names cannot be blank")]
+    #[error("Names cannot be blank")]
     InvalidProfile,
     #[error("Email already registered")]
     EmailTaken,

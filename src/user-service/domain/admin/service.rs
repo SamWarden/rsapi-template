@@ -5,17 +5,21 @@ use crate::domain::{
 };
 
 pub struct AdminService<'a> {
-    pub users: &'a dyn UserRepo,
-    pub admins: &'a dyn AdminRepo,
+    pub user_repo: &'a dyn UserRepo,
+    pub admin_repo: &'a dyn AdminRepo,
 }
 
 impl AdminService<'_> {
     pub async fn initialize(&self, input: NewUser) -> Result<User> {
-        if self.admins.initialized_for_update().await? {
+        if self.admin_repo.initialized_for_update().await? {
             return Err(Error::Initialized);
         }
-        let user = UserService(self.users).create(input).await?;
-        self.admins.add(user.id).await?;
+        let user = UserService {
+            user_repo: self.user_repo,
+        }
+        .create(input)
+        .await?;
+        self.admin_repo.add(user.id).await?;
         Ok(user)
     }
 }
