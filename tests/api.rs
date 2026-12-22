@@ -1,0 +1,403 @@
+mod common;
+use common::{Client, Fixture, registration};
+use libtest_mimic::Arguments;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+fn main() {
+    let args = Arguments::from_args();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let fixture = runtime.block_on(Fixture::new());
+    let cases = {
+        let _entered = runtime.enter();
+        vec![
+            fixture.case("signup_login_and_profile", signup_login_and_profile),
+            fixture.case("registration_validation", registration_validation),
+            fixture.case("unique_profiles", unique_profiles),
+            fixture.case("initialize_once", initialize_once),
+            fixture.case("initialization_conflict", initialization_conflict),
+            fixture.case("rotation_and_logout", rotation_and_logout),
+            fixture.case("access_control", access_control),
+            fixture.case("admin_user_lifecycle", admin_user_lifecycle),
+            fixture.case("filtered_lists", filtered_lists),
+            fixture.case("health_and_contract", health_and_contract),
+        ]
+    };
+    let result = libtest_mimic::run(&args, cases);
+    runtime.block_on(fixture.finish());
+    result.exit();
+}
+
+async fn signup_login_and_profile(c: Client) {
+    let user = c.signup("Alice_5").await;
+    assert_eq!(user.body.as_object().unwrap().len(), 2);
+    for key in ["user_id", "session_id"] {
+        Uuid::parse_str(user.body[key].as_str().unwrap()).unwrap();
+    }
+    let login = c.login("alice_5").await.expect(200);
+    assert_eq!(login.id(), user.id());
+    assert_ne!(login.body["session_id"], user.body["session_id"]);
+    for response in [&user, &login] {
+        assert_eq!(response.cookies.len(), 2);
+        for line in &response.cookies {
+            for attr in ["HttpOnly", "Secure", "SameSite=Lax"] {
+                assert!(line.contains(attr));
+            }
+            let path = if line.starts_with("refresh_token=") {
+                "Path=/api/v1/auth/refresh"
+            } else {
+                "Path=/"
+            };
+            assert!(line.split("; ").any(|a| a == path));
+        }
+    }
+    let profile = c.get("/users/me", login.access()).await.expect(200).body;
+    assert_eq!(profile.as_object().unwrap().len(), 8);
+    assert_eq!(profile["email"], "alice_5@example.org");
+    assert_eq!(profile["username"], "Alice_5");
+    assert_eq!(profile["status"], "active");
+    assert_eq!(profile["id"], user.id());
+    c.post(
+        "/auth/email/login",
+        "",
+        json!({"email":"alice_5@example.org","password":"wrong"}),
+    )
+    .await
+    .expect(401);
+    let updated = c
+        .send(
+            "PUT",
+            "/users/me",
+            login.access(),
+            json!({"first_name":" Ann ","username":"Alice_5"}),
+        )
+        .await
+        .expect(200);
+    assert_eq!(updated.body["last_name"], "Lovelace");
+    assert_eq!(updated.body["first_name"], "Ann");
+    c.send(
+        "PUT",
+        "/users/me",
+        login.access(),
+        json!({"last_name":null}),
+    )
+    .await
+    .expect(200);
+    assert!(c.get("/users/me", user.access()).await.expect(200).body["last_name"].is_null());
+}
+
+async fn registration_validation(c: Client) {
+    for (field, value) in [
+        ("email", "invalid"),
+        ("username", "abc!d"),
+        ("username", "abcd"),
+        ("first_name", " "),
+        ("password", "short"),
+    ] {
+        let mut body = registration("alice");
+        body[field] = json!(value);
+        c.post("/auth/email/signup", "", body).await.expect(422);
+    }
+    let mut body = registration("alice");
+    body.as_object_mut().unwrap().remove("first_name");
+    c.post("/admins/initialize", "", body).await.expect(422);
+    let mut body = registration("alice");
+    body["last_name"] = Value::Null;
+    c.post("/auth/email/signup", "", body).await.expect(201);
+}
+
+async fn unique_profiles(c: Client) {
+    let alice = c.signup("alice").await;
+    let bob = c.signup("bobby").await;
+    let mut duplicate = registration("carol");
+    duplicate["username"] = json!("alice");
+    assert_eq!(
+        c.post("/auth/email/signup", "", duplicate)
+            .await
+            .expect(409)
+            .body["code"],
+        "USERNAME_ALREADY_EXISTS"
+    );
+    duplicate = registration("carol");
+    duplicate["email"] = json!("ALICE@example.org");
+    assert_eq!(
+        c.post("/auth/email/signup", "", duplicate)
+            .await
+            .expect(409)
+            .body["code"],
+        "EMAIL_ALREADY_EXISTS"
+    );
+    c.send(
+        "PUT",
+        "/users/me",
+        bob.access(),
+        json!({"username":"alice"}),
+    )
+    .await
+    .expect(409);
+    for invalid in [
+        json!({"username":"no"}),
+        json!({"first_name":null}),
+        json!({"status":"inactive"}),
+        json!({"email":"other@example.org"}),
+        json!({}),
+    ] {
+        c.send("PUT", "/users/me", alice.access(), invalid)
+            .await
+            .expect(422);
+    }
+    let (a, b) = tokio::join!(
+        c.send(
+            "PUT",
+            "/users/me",
+            alice.access(),
+            json!({"username":"carol"})
+        ),
+        c.send(
+            "PUT",
+            "/users/me",
+            bob.access(),
+            json!({"username":"carol"})
+        )
+    );
+    let mut statuses = [a.status, b.status];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+}
+
+async fn initialize_once(c: Client) {
+    assert_eq!(
+        c.get("/admins/initialized", "").await.expect(200).body,
+        json!({"initialized":false})
+    );
+    let (a, b) = tokio::join!(
+        c.post("/admins/initialize", "", registration("admin")),
+        c.post("/admins/initialize", "", registration("other"))
+    );
+    let (created, conflict) = if a.status == 201 { (a, b) } else { (b, a) };
+    conflict.expect(409);
+    assert_eq!(created.status, 201);
+    assert!(created.cookies.is_empty());
+    assert_eq!(created.body.as_object().unwrap().len(), 1);
+    Uuid::parse_str(created.id()).unwrap();
+    assert_eq!(
+        c.get("/admins/initialized", "").await.expect(200).body,
+        json!({"initialized":true})
+    );
+}
+
+async fn initialization_conflict(c: Client) {
+    let user = c.signup("alice").await;
+    let mut existing = registration("admin");
+    existing["email"] = json!("alice@example.org");
+    c.post("/admins/initialize", "", existing).await.expect(409);
+    c.get("/admins", user.access()).await.expect(403);
+    assert_eq!(
+        c.get("/admins/initialized", "").await.expect(200).body,
+        json!({"initialized":false})
+    );
+    let admin = c.admin().await;
+    let page = c.get("/admins", admin.access()).await.expect(200).body;
+    assert_eq!(page["pagination"]["total"], 1);
+    assert_eq!(page["data"][0]["id"], admin.id());
+}
+
+async fn rotation_and_logout(c: Client) {
+    let user = c.signup("alice").await;
+    let second = c.login("alice").await.expect(200);
+    c.post(
+        "/auth/refresh",
+        &user.access().replace("access_token=", "refresh_token="),
+        Value::Null,
+    )
+    .await
+    .expect(401);
+    let (a, b) = tokio::join!(
+        c.post("/auth/refresh", user.refresh(), Value::Null),
+        c.post("/auth/refresh", user.refresh(), Value::Null)
+    );
+    let (rotated, rejected) = if a.status == 200 { (a, b) } else { (b, a) };
+    rejected.expect(401);
+    assert_eq!(rotated.status, 200);
+    assert_eq!(rotated.body, user.body);
+    assert_ne!(rotated.refresh(), user.refresh());
+    assert_ne!(rotated.access(), user.access());
+    c.get("/users/me", rotated.access()).await.expect(200);
+    let logout = c
+        .post("/auth/logout", rotated.access(), Value::Null)
+        .await
+        .expect(204);
+    assert_eq!(logout.cookies.len(), 2);
+    assert!(logout.cookies.iter().all(|v| v.contains("Max-Age=0")));
+    c.get("/users/me", user.access()).await.expect(401);
+    c.post("/auth/refresh", rotated.refresh(), Value::Null)
+        .await
+        .expect(401);
+    c.get("/users/me", second.access()).await.expect(200);
+}
+
+async fn access_control(c: Client) {
+    let user = c.signup("alice").await;
+    c.get("/users/me", "").await.expect(401);
+    c.post("/auth/refresh", "", Value::Null).await.expect(401);
+    let path = format!("/users/{}", user.id());
+    for uri in ["/users", "/admins", &path] {
+        c.get(uri, user.access()).await.expect(403);
+    }
+    c.send("PUT", &path, user.access(), json!({"username":"other"}))
+        .await
+        .expect(403);
+    for action in ["activate", "deactivate"] {
+        c.post(&format!("{path}/{action}"), user.access(), Value::Null)
+            .await
+            .expect(403);
+    }
+}
+
+async fn admin_user_lifecycle(c: Client) {
+    let admin = c.admin().await;
+    let user = c.signup("alice").await;
+    let second = c.login("alice").await.expect(200);
+    let path = format!("/users/{}", user.id());
+    c.get("/users/bad-id", admin.access()).await.expect(400);
+    c.get(&format!("/users/{}", Uuid::new_v4()), admin.access())
+        .await
+        .expect(404);
+    c.send("PUT", &path, admin.access(), json!({"username":"admin"}))
+        .await
+        .expect(409);
+    c.send(
+        "PUT",
+        &path,
+        admin.access(),
+        json!({"email":"other@example.org"}),
+    )
+    .await
+    .expect(422);
+    c.send(
+        "PUT",
+        &path,
+        admin.access(),
+        json!({"username":"user_2","last_name":"Lee"}),
+    )
+    .await
+    .expect(200);
+    assert_eq!(
+        c.get(&path, admin.access()).await.expect(200).body["username"],
+        "user_2"
+    );
+    c.post(
+        &format!("/users/{}/deactivate", admin.id()),
+        admin.access(),
+        Value::Null,
+    )
+    .await
+    .expect(403);
+    c.post(&format!("{path}/deactivate"), admin.access(), Value::Null)
+        .await
+        .expect(204);
+    c.login("alice").await.expect(403);
+    for session in [&user, &second] {
+        c.get("/users/me", session.access()).await.expect(401);
+    }
+    c.post(&format!("{path}/activate"), admin.access(), Value::Null)
+        .await
+        .expect(204);
+    c.post("/auth/refresh", user.refresh(), Value::Null)
+        .await
+        .expect(401);
+    c.get("/users/me", second.access()).await.expect(401);
+    c.login("alice").await.expect(200);
+}
+
+async fn filtered_lists(c: Client) {
+    let admin = c.admin().await;
+    let user = c.signup("alice").await;
+    c.signup("bobby").await;
+    c.post(
+        &format!("/users/{}/deactivate", user.id()),
+        admin.access(),
+        Value::Null,
+    )
+    .await
+    .expect(204);
+    let filters = format!(
+        "user_id={}&user_id={}&status=active&status=inactive&limit=1&order_by=desc&sort_by=username",
+        user.id(),
+        admin.id()
+    );
+    for (route, id, total) in [("/users", user.id(), 2), ("/admins", admin.id(), 1)] {
+        let page = c
+            .get(&format!("{route}?{filters}"), admin.access())
+            .await
+            .expect(200)
+            .body;
+        assert_eq!(page["data"][0]["id"], id);
+        assert_eq!(page["data"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            page["pagination"],
+            json!({"offset":0,"limit":1,"total":total})
+        );
+    }
+    let page = c
+        .get(&format!("/users?{filters}&offset=1"), admin.access())
+        .await
+        .expect(200)
+        .body;
+    assert_eq!(page["data"][0]["id"], admin.id());
+    assert_eq!(
+        c.get("/admins?status=inactive", admin.access())
+            .await
+            .expect(200)
+            .body["data"],
+        json!([])
+    );
+    for q in [
+        "limit=0",
+        "limit=101",
+        "order_by=bad",
+        "status=unknown",
+        "user_id=bad",
+        "sort_by=password",
+    ] {
+        c.get(&format!("/users?{q}"), admin.access())
+            .await
+            .expect(400);
+    }
+}
+
+async fn health_and_contract(c: Client) {
+    for path in ["/health", "/ready"] {
+        c.get(path, "").await.expect(200);
+    }
+    let spec = c.get("/api-docs/openapi.json", "").await.expect(200).body;
+    assert_eq!(
+        spec["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|p| p.as_object().unwrap().len())
+            .sum::<usize>(),
+        16
+    );
+    fn validate(node: &Value, root: &Value) {
+        match node {
+            Value::Object(map) => {
+                if let Some(reference) = map.get("$ref") {
+                    let path = reference.as_str().unwrap().strip_prefix('#').unwrap();
+                    assert!(root.pointer(path).is_some(), "Missing {path}");
+                }
+                for v in map.values() {
+                    validate(v, root);
+                }
+            }
+            Value::Array(list) => {
+                for v in list {
+                    validate(v, root);
+                }
+            }
+            _ => {}
+        }
+    }
+    validate(&spec, &spec);
+}

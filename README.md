@@ -1,1 +1,156 @@
-# rsapi-template
+# user-service
+
+A Rust API template for email authentication, session management and user administration.
+The service uses Axum, Froodi, SeaORM and PostgreSQL 18.
+
+## Start with Docker Compose
+
+Install Docker with Compose v2 or newer, `just` and OpenSSL. Run from the repository root.
+
+```sh
+just init
+just up
+curl -fsS http://127.0.0.1:8080/ready
+```
+
+`just init` creates a private, ignored `.env` with random PostgreSQL and JWT secrets.
+Run it once. Compose starts PostgreSQL, applies migrations and starts the API on
+`127.0.0.1:8080`. Use `just down` to stop the stack and keep the database volume.
+
+- [RapiDoc](http://127.0.0.1:8080/docs) displays the [OpenAPI document](http://127.0.0.1:8080/api-docs/openapi.json).
+- `GET /health` checks the HTTP process. `GET /ready` also checks the database schema.
+- `POSTGRES_PORT` and `API_PORT` override the Compose host ports (5432 and 8080).
+
+## Run with Cargo
+
+Install stable Rust with rustfmt and Clippy. After `just init`, run the following
+commands instead of starting the whole stack.
+
+```sh
+just db
+just migrate
+just run
+```
+
+With an existing PostgreSQL 18 database, skip `just db` and set `DATABASE_URL`
+and `JWT_SECRET`. The binary reads environment variables directly. The justfile
+loads `.env` and supplies the development database URL. The equivalent binary
+commands are `user-service migrate` and `user-service api`.
+
+`CONFIG_PATH` selects a TOML file. The local binary and Compose default to
+`configs/dev.toml` for HTTP. The standalone image defaults to `configs/prod.toml`,
+which enables Secure cookies. For deployment, use HTTPS, set the production
+config explicitly and supply a fresh random signing secret of at least 32 bytes.
+Use separate credentials for migration and runtime where appropriate.
+
+## First administrator
+
+**Initialize the administrator before opening the service to public traffic.**
+Anyone who can reach the initialization endpoint while the database has no
+administrator can claim the first account. Restrict access during setup.
+
+```sh
+api=http://127.0.0.1:8080/api/v1
+curl -fsS "$api/admins/initialized"
+curl -fsS "$api/admins/initialize" -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.org","password":"replace-this-password","username":"admin","first_name":"Ada"}'
+```
+
+Initialization creates a new user and a corresponding row in `admins`. It returns
+`user_id`. An existing email or username, or an already initialized service,
+returns 409. Sign in through the regular login endpoint.
+
+```sh
+jar=$(mktemp)
+curl -fsS -c "$jar" "$api/auth/email/login" -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.org","password":"replace-this-password"}'
+curl -fsS -b "$jar" "$api/users/me"
+curl -fsS -b "$jar" "$api/users?status=active&sort_by=username&order_by=asc&limit=10"
+curl -fsS -b "$jar" -c "$jar" -X POST "$api/auth/refresh"
+curl -fsS -b "$jar" -c "$jar" -X POST "$api/auth/logout"
+rm "$jar"
+```
+
+## HTTP contract
+
+All paths below are relative to `/api/v1`. Send JSON for requests with bodies.
+Errors have the shape `{"code":"INVALID_USERNAME","message":"..."}`.
+
+| Method and path | Access | Result |
+| --- | --- | --- |
+| `POST /auth/email/signup` | Public | 201, user and session IDs, both cookies |
+| `POST /auth/email/login` | Public | 200, user and session IDs, both cookies |
+| `POST /auth/refresh` | Refresh cookie | 200, same IDs and two replacement cookies |
+| `POST /auth/logout` | Access cookie | 204, clear cookies and revoke the identified session |
+| `GET /admins/initialized` | Public | 200, `{"initialized":true}` or `false` |
+| `POST /admins/initialize` | One-time setup | 201, user ID |
+| `GET /users/me`, `PUT /users/me` | Signed in | Read or update your profile |
+| `GET /admins`, `GET /users` | Admin | Filtered page of profiles |
+| `GET /users/{id}`, `PUT /users/{id}` | Admin | Read or update one profile |
+| `POST /users/{id}/deactivate` | Admin | 204, disable login and revoke all sessions |
+| `POST /users/{id}/activate` | Admin | 204, allow login again |
+
+Signup and initialization require `email`, `password`, `username` and `first_name`.
+`last_name` is optional. Email is normalized to lowercase and validated locally.
+No email is sent. Passwords require at least 10 characters and are stored as
+Argon2id hashes. Usernames are case-sensitive and unique, with at least five
+ASCII letters, digits or underscores. The domain service checks availability,
+and a unique database constraint handles competing writes.
+
+Both PUT endpoints accept any nonempty subset of `username`, `first_name` and
+`last_name`. Omit a field to preserve it. Send `{"last_name":null}` to clear the
+surname. Names are trimmed and cannot be blank. Administrators cannot deactivate
+themselves. Reactivation never restores revoked sessions.
+
+Both list endpoints accept repeated `user_id` and `status` parameters. Values
+within one filter are alternatives. Different filters are combined with AND.
+
+```text
+GET /api/v1/users?user_id=<uuid1>&user_id=<uuid2>&status=active&status=inactive&sort_by=username&order_by=desc&limit=20&offset=0
+```
+
+Sort by any profile field. Defaults are `created_at`, `desc`, limit 20 (1–100)
+and offset 0. The response includes `data` and `pagination` with `limit`,
+`offset` and the filtered `total` before pagination.
+
+### Sessions
+
+Signup, login and refresh return `{user_id, session_id}` and set two HttpOnly,
+SameSite=Lax cookies. The access JWT lasts 30 minutes at `/`. The refresh JWT
+lasts 30 days at `/api/v1/auth/refresh`. The server stores its SHA-256 digest.
+Only one refresh with a given token can succeed. Clients should serialize
+refresh requests and retain both replacement cookies.
+
+Protected requests validate the access JWT and check the active session and
+current administrator membership in PostgreSQL. Logout uses the access cookie
+because browsers only send the refresh cookie to its own path. If access has
+expired, refresh before logging out to revoke the server session. Without an
+access cookie logout only clears the browser cookies.
+
+## Development
+
+```sh
+just lint
+just test
+just openapi
+just openapi-check
+```
+
+`just test` starts a disposable `postgres:18-alpine` container on a random loopback
+port. To reuse a dedicated test server, set `TEST_DATABASE_URL` to a maintenance
+database such as `postgres` with a role that can create databases, and run
+`cargo test --workspace --locked`. The suite migrates a fresh template once,
+closes its pool, clones a database per case with `CREATE DATABASE ... TEMPLATE`
+and drops the clones and template afterwards. Tests exercise the Axum router
+with the same Froodi providers as the server.
+
+The source root is `src/user-service`. Start with `presentation/api` for HTTP
+routing, cookies, error mapping and OpenAPI. Each use case lives in a feature's
+`application/*/command` or `application/*/query` module. Commands obtain
+transaction-scoped repositories from `TxManager`. Queries use shared readers.
+Business rules live in `domain`, adapters in `infra` and dependency registrations
+in `di.rs`. Add schema changes to the `migration` crate and regenerate
+`openapi.yaml` after changing the HTTP contract.
+
+CI checks formatting, Clippy, tests and OpenAPI drift. A separate job builds
+the release image and checks the running Compose stack.

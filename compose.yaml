@@ -1,0 +1,51 @@
+name: user-service
+
+x-environment: &environment
+  DATABASE_URL: postgres://service:${POSTGRES_PASSWORD:?Run just init}@postgres:5432/users
+  CONFIG_PATH: ${CONFIG_PATH:-configs/dev.toml}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: service
+      POSTGRES_DB: users
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run just init}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "service", "-d", "users"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: user-service:local
+    build: .
+    command: ["migrate"]
+    environment: *environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: user-service:local
+    pull_policy: never
+    environment:
+      <<: *environment
+      JWT_SECRET: ${JWT_SECRET:?Run just init}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
