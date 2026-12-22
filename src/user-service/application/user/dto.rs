@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::domain::user::{Status, User};
+use crate::domain::{
+    errors::{Error, Result},
+    user::{Status, User},
+};
 
 #[derive(Deserialize, ToSchema, Default)]
 #[serde(rename_all = "snake_case")]
@@ -48,6 +51,15 @@ pub struct Filters {
     #[serde(default)]
     #[param(required = false)]
     pub order_by: Order,
+}
+
+impl Filters {
+    pub fn validate_pagination(&self) -> Result<()> {
+        if !(1..=100).contains(&self.limit) || self.offset > i64::MAX as u64 {
+            return Err(Error::InvalidPagination);
+        }
+        Ok(())
+    }
 }
 
 fn default_limit() -> u64 {

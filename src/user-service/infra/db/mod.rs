@@ -1,14 +1,15 @@
 mod config;
 mod connection;
+mod converters;
 mod errors;
-mod reader;
-mod repos;
+pub mod reader;
+pub mod repo;
+mod schema;
 mod session;
 pub mod tx_manager;
-mod users;
 
 pub use config::DatabaseConfig;
 pub use connection::{ReadConnection, TransactionalConnection};
-pub use reader::SeaOrmUserReader;
-pub use repos::{Admins, Sessions, Users};
+pub use reader::{admin::SeaOrmAdminReader, session::SeaOrmSessionReader, user::SeaOrmUserReader};
+pub use repo::{admin::Admins, session::Sessions, user::Users};
 pub use session::DbSession;

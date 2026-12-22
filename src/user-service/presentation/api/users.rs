@@ -9,7 +9,10 @@ use crate::{
     application::{
         admin::{
             command::initialize::{InitializeHandler, InitializedAdmin},
-            query::initialized::{Initialized, InitializedHandler},
+            query::{
+                get_admins::ListAdminsHandler,
+                initialized::{Initialized, InitializedHandler},
+            },
         },
         user::{
             command::{
@@ -19,7 +22,7 @@ use crate::{
             dto::{Filters, Page},
             query::{
                 get_user::{GetUser, GetUserHandler},
-                get_users::{ListUsers, ListUsersHandler},
+                get_users::ListUsersHandler,
             },
         },
     },
@@ -72,20 +75,11 @@ pub async fn initialize(
 #[utoipa::path(get,path="/admins",tag="admins",params(Filters),security(("access_token"=[])),
     responses((status=200,body=Page),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError)))]
 pub async fn admins(
-    InjectTransient(handler): InjectTransient<ListUsersHandler>,
+    InjectTransient(handler): InjectTransient<ListAdminsHandler>,
     jar: CookieJar,
     Query { value: filters }: Query<Filters>,
 ) -> Result<Json<Page>> {
-    handler
-        .handle((
-            access(&jar),
-            ListUsers {
-                admins_only: true,
-                filters,
-            },
-        ))
-        .await
-        .map(Json)
+    handler.handle((access(&jar), filters)).await.map(Json)
 }
 
 /// List users (admin only).
@@ -96,16 +90,7 @@ pub async fn users(
     jar: CookieJar,
     Query { value: filters }: Query<Filters>,
 ) -> Result<Json<Page>> {
-    handler
-        .handle((
-            access(&jar),
-            ListUsers {
-                admins_only: false,
-                filters,
-            },
-        ))
-        .await
-        .map(Json)
+    handler.handle((access(&jar), filters)).await.map(Json)
 }
 
 /// Read your profile.

@@ -192,9 +192,15 @@ dropped, including on errors and cancellation.
 
 The `interface` module defines traits for handlers, authentication and transactions.
 Repository traits live in `interface/repo` and reader traits in `interface/reader`.
-Business rules live in `domain`, adapters in `infra` and dependency registrations
-in `di.rs`. Add schema changes to the `migration` crate and regenerate
-`openapi.yaml` after changing the HTTP contract.
+Their SeaORM implementations follow the same per-entity layout in `infra/db/repo`
+and `infra/db/reader`. Each directory keeps shared operations in `common.rs`.
+For example, the user and admin readers share filtering, sorting and pagination.
+Keep database models in `infra/db/schema` and mappings between database and
+application types in `infra/db/converters`.
+
+Business rules live in `domain` and dependency registrations in `di.rs`.
+Add schema changes to the `migration` crate and regenerate `openapi.yaml`
+after changing the HTTP contract.
 
 Keep `mod.rs` files limited to module declarations and re-exports. Put
 implementations in modules named for their purpose.

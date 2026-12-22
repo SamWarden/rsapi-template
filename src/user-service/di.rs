@@ -12,8 +12,8 @@ registry! {
         domain::{admin::AdminService, user::UserService},
         infra::{
             db::{
-                Admins, DbSession, ReadConnection, SeaOrmUserReader, Sessions,
-                TransactionalConnection, Users, tx_manager::SeaOrmTxManager,
+                Admins, DbSession, ReadConnection, SeaOrmAdminReader, SeaOrmSessionReader,
+                SeaOrmUserReader, Sessions, TransactionalConnection, Users, tx_manager::SeaOrmTxManager,
             },
             identity_provider::JwtIdentityProvider,
             jwt_manager::HmacJwtManager,
@@ -35,8 +35,13 @@ registry! {
         provide(|Inject(db)| async move { Ok(Admins { db }) }),
         provide(|Inject(db)| async move { Ok(Sessions { db }) }),
         provide(|Inject(db)| async move { Ok(SeaOrmUserReader { db }) }),
-        provide(|Inject(jwt): Inject<HmacJwtManager>, Inject(user_reader): Inject<SeaOrmUserReader>| async move {
-            Ok(JwtIdentityProvider { jwt, user_reader })
+        provide(|Inject(db)| async move { Ok(SeaOrmAdminReader { db }) }),
+        provide(|Inject(db)| async move { Ok(SeaOrmSessionReader { db }) }),
+        provide(|
+            Inject(jwt): Inject<HmacJwtManager>,
+            Inject(session_reader): Inject<SeaOrmSessionReader>,
+        | async move {
+            Ok(JwtIdentityProvider { jwt, session_reader })
         }),
         provide(|Inject(user_repo): Inject<Users>| async move {
             Ok(UserService { user_repo })
@@ -52,7 +57,10 @@ registry! {
     use froodi::{DefaultScope::Request, Inject};
     use crate::{
         application::{
-            admin::{command::initialize::InitializeHandler, query::initialized::InitializedHandler},
+            admin::{
+                command::initialize::InitializeHandler,
+                query::{get_admins::ListAdminsHandler, initialized::InitializedHandler},
+            },
             auth::command::{login::LoginHandler, logout::LogoutHandler, refresh::RefreshHandler},
             user::{
                 command::{create_user::CreateUserHandler, update_user::UpdateUserHandler, set_status::SetStatusHandler},
@@ -61,7 +69,7 @@ registry! {
         },
         domain::{admin::AdminService, user::UserService},
         infra::{
-            db::{SeaOrmUserReader, Sessions, tx_manager::SeaOrmTxManager},
+            db::{SeaOrmAdminReader, SeaOrmUserReader, Sessions, tx_manager::SeaOrmTxManager},
             identity_provider::JwtIdentityProvider,
             jwt_manager::HmacJwtManager,
             passwords::ArgonPasswords,
@@ -76,9 +84,15 @@ registry! {
             Ok(InitializeHandler { tx, admin_service, password_hasher })
         }),
         provide(|
-            Inject(user_reader): Inject<SeaOrmUserReader>,
+            Inject(admin_reader): Inject<SeaOrmAdminReader>,
         | async move {
-            Ok(InitializedHandler { user_reader })
+            Ok(InitializedHandler { admin_reader })
+        }),
+        provide(|
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(admin_reader): Inject<SeaOrmAdminReader>,
+        | async move {
+            Ok(ListAdminsHandler { identity_provider, admin_reader })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,

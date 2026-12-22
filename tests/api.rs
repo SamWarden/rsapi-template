@@ -7,10 +7,14 @@ use serde_json::{Value, json};
 use user_service::{
     domain::{admin::AdminService, errors::Error, user::NewUser},
     infra::db::{
-        ReadConnection, SeaOrmUserReader, TransactionalConnection, Users,
+        ReadConnection, SeaOrmAdminReader, SeaOrmUserReader, TransactionalConnection, Users,
         tx_manager::SeaOrmTxManager,
     },
-    interface::{reader::user::UserReader, repo::user::UserRepo, tx_manager::TxManager},
+    interface::{
+        reader::{admin::AdminReader, user::UserReader},
+        repo::user::UserRepo,
+        tx_manager::TxManager,
+    },
 };
 use uuid::Uuid;
 
@@ -355,13 +359,18 @@ async fn filtered_lists(c: Client) {
         user.id(),
         admin.id()
     );
-    for (route, id, total) in [("/users", user.id(), 2), ("/admins", admin.id(), 1)] {
+    for (route, id, status, total) in [
+        ("/users", user.id(), "inactive", 2),
+        ("/admins", admin.id(), "active", 1),
+    ] {
         let page = c
             .get(&format!("{route}?{filters}"), admin.access())
             .await
             .expect(200)
             .body;
         assert_eq!(page["data"][0]["id"], id);
+        assert_eq!(page["data"][0]["status"], status);
+        assert!(page["data"][0].get("password_hash").is_none());
         assert_eq!(page["data"].as_array().unwrap().len(), 1);
         assert_eq!(
             page["pagination"],
@@ -389,9 +398,11 @@ async fn filtered_lists(c: Client) {
         "user_id=bad",
         "sort_by=password",
     ] {
-        c.get(&format!("/users?{q}"), admin.access())
-            .await
-            .expect(400);
+        for route in ["/users", "/admins"] {
+            c.get(&format!("{route}?{q}"), admin.access())
+                .await
+                .expect(400);
+        }
     }
 }
 
@@ -494,24 +505,26 @@ async fn request_transactions(app: Container) {
     let tx = first.get::<SeaOrmTxManager>().await.unwrap();
     let other_tx = second.get::<SeaOrmTxManager>().await.unwrap();
     let admins = first.get::<AdminService>().await.unwrap();
+    let admin_reader = first.get::<SeaOrmAdminReader>().await.unwrap();
+    let other_admin_reader = second.get::<SeaOrmAdminReader>().await.unwrap();
     let reader = first.get::<SeaOrmUserReader>().await.unwrap();
     let other = second.get::<SeaOrmUserReader>().await.unwrap();
 
     assert!(tx.commit().await.is_err());
     assert!(tx.rollback().await.is_err());
-    assert!(!reader.initialized().await.unwrap());
+    assert!(!admin_reader.initialized().await.unwrap());
 
     tx.begin().await.unwrap();
     assert!(tx.begin().await.is_err());
     other_tx.begin().await.unwrap();
     let user = admins.initialize(new_admin()).await.unwrap();
-    assert!(reader.initialized().await.unwrap());
+    assert!(admin_reader.initialized().await.unwrap());
     assert_eq!(reader.get(user.id).await.unwrap().username, "admin");
-    assert!(!other.initialized().await.unwrap());
+    assert!(!other_admin_reader.initialized().await.unwrap());
     assert!(matches!(other.get(user.id).await, Err(Error::UserNotFound)));
 
     tx.rollback().await.unwrap();
-    assert!(!reader.initialized().await.unwrap());
+    assert!(!admin_reader.initialized().await.unwrap());
     assert!(matches!(
         reader.get(user.id).await,
         Err(Error::UserNotFound)
@@ -521,7 +534,7 @@ async fn request_transactions(app: Container) {
     tx.begin().await.unwrap();
     let user = admins.initialize(new_admin()).await.unwrap();
     tx.commit().await.unwrap();
-    assert!(other.initialized().await.unwrap());
+    assert!(other_admin_reader.initialized().await.unwrap());
     assert_eq!(other.get(user.id).await.unwrap().username, "admin");
 
     // A write outside a transaction must never fall back to the pool.
