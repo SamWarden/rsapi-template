@@ -24,8 +24,10 @@ enum Kind {
 
 #[derive(Serialize, Deserialize)]
 struct Claims {
-    sub: Uuid,
-    sid: Uuid,
+    #[serde(alias = "sub")]
+    user_id: Uuid,
+    #[serde(alias = "sid")]
+    session_id: Uuid,
     jti: Uuid,
     exp: i64,
     kind: Kind,
@@ -115,8 +117,8 @@ impl JwtManager for HmacJwtManager {
 impl HmacJwtManager {
     fn sign(&self, identity: Identity, kind: Kind, expires: OffsetDateTime) -> Result<String> {
         let claims = Claims {
-            sub: identity.user_id,
-            sid: identity.session_id,
+            user_id: identity.user_id,
+            session_id: identity.session_id,
             jti: Uuid::new_v4(),
             exp: expires.unix_timestamp(),
             kind,
@@ -137,8 +139,8 @@ impl HmacJwtManager {
             return Err(Error::Unauthorized);
         }
         Ok(Identity {
-            user_id: claims.sub,
-            session_id: claims.sid,
+            user_id: claims.user_id,
+            session_id: claims.session_id,
         })
     }
 }

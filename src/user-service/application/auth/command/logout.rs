@@ -16,7 +16,7 @@ pub struct LogoutHandler {
 impl CommandHandler<()> for LogoutHandler {
     type Output = ();
     async fn handle(&self, _: ()) -> Result<()> {
-        let Some(identity) = self.identity_provider.session_to_revoke()? else {
+        let Some(identity) = self.identity_provider.get_identity()? else {
             return Ok(());
         };
         self.tx.begin().await?;

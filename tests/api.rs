@@ -34,6 +34,7 @@ fn main() {
             fixture.container_case("expired_session", expired_session),
             fixture.case("request_identity", request_identity),
             fixture.case("access_control", access_control),
+            fixture.container_case("admin_membership_changes", admin_membership_changes),
             fixture.case("admin_user_lifecycle", admin_user_lifecycle),
             fixture.case("filtered_lists", filtered_lists),
             fixture.case("health_and_contract", health_and_contract),
@@ -237,6 +238,11 @@ async fn initialization_conflict(c: Client) {
 async fn rotation_and_logout(c: Client) {
     let user = c.signup("alice").await;
     let second = c.login("alice").await.expect(200);
+    let refresh_as_access = user.refresh().replace("refresh_token=", "access_token=");
+    c.get("/users/me", &refresh_as_access).await.expect(401);
+    c.post("/auth/logout", &refresh_as_access, Value::Null)
+        .await
+        .expect(401);
     c.post(
         "/auth/refresh",
         &user.access().replace("access_token=", "refresh_token="),
@@ -329,6 +335,36 @@ async fn access_control(c: Client) {
             .await
             .expect(403);
     }
+}
+
+async fn admin_membership_changes(app: Container) {
+    use sea_orm::sea_query::{Expr, ExprTrait, Query};
+
+    let db = app.get::<DatabaseConnection>().await.unwrap();
+    let client = Client::new(app);
+    let user = client.signup("alice").await;
+    let id = Uuid::parse_str(user.id()).unwrap();
+    let access = user.access();
+    client.get("/admins", access).await.expect(403);
+
+    // Keep using the original cookie while the database membership changes.
+    let grant = Query::insert()
+        .into_table("admins")
+        .columns(["user_id"])
+        .values_panic([id.into()])
+        .to_owned();
+    db.execute(&grant).await.unwrap();
+    client.get("/admins", access).await.expect(200);
+    client.get("/users", access).await.expect(200);
+
+    let revoke = Query::delete()
+        .from_table("admins")
+        .and_where(Expr::col("user_id").eq(id))
+        .to_owned();
+    db.execute(&revoke).await.unwrap();
+    client.get("/admins", access).await.expect(403);
+    client.get("/users", access).await.expect(403);
+    client.get("/users/me", access).await.expect(200);
 }
 
 async fn admin_user_lifecycle(c: Client) {
@@ -588,7 +624,7 @@ async fn request_transactions(app: Container) {
     let mut changed = user;
     changed.first_name = "Changed".into();
     let users = first.get::<Users>().await.unwrap();
-    assert!(users.save(&changed).await.is_err());
+    assert!(users.update(&changed).await.is_err());
     assert_eq!(other.get(changed.id).await.unwrap().first_name, "Ada");
     first.close().await;
     second.close().await;

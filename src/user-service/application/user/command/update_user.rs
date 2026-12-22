@@ -27,15 +27,15 @@ impl CommandHandler<UpdateUser> for UpdateUserHandler {
     type Output = User;
 
     async fn handle(&self, command: UpdateUser) -> Result<User> {
-        let actor = self.identity_provider.current().await?;
-        // The by-ID endpoint is admin-only even when the target is the caller.
-        actor.require_admin()?;
-        self.access_control
-            .ensure_can_change_user(&actor, command.user_id)?;
+        let identity = self.identity_provider.get_identity()?;
+        let user_id = self
+            .access_control
+            .ensure_can_change_user(identity, Some(command.user_id))
+            .await?;
         update_profile(
             self.tx.as_ref(),
             &self.user_service,
-            command.user_id,
+            user_id,
             command.profile,
         )
         .await

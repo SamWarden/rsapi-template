@@ -22,10 +22,11 @@ impl CommandHandler<ProfileUpdate> for UpdateUserMeHandler {
     type Output = User;
 
     async fn handle(&self, profile: ProfileUpdate) -> Result<User> {
-        let actor = self.identity_provider.current().await?;
-        let user_id = actor.identity.user_id;
-        self.access_control
-            .ensure_can_change_user(&actor, user_id)?;
+        let identity = self.identity_provider.get_identity()?;
+        let user_id = self
+            .access_control
+            .ensure_can_change_user(identity, None)
+            .await?;
         update_profile(self.tx.as_ref(), &self.user_service, user_id, profile).await
     }
 }

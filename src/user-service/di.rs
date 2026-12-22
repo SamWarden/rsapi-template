@@ -10,11 +10,11 @@ registry! {
     use froodi::{DefaultScope::{App, Request}, Inject, InjectCustom, instance};
     use tokio::sync::Semaphore;
     use crate::{
-        application::user::access_control::UserAccessControl,
+        application::{admin::access_control::AdminAccessControl, user::access_control::UserAccessControl},
         domain::{admin::AdminService, user::UserService},
         infra::{
             db::{
-                Admins, DbSession, ReadConnection, SeaOrmAdminReader, SeaOrmSessionReader,
+                Admins, DbSession, ReadConnection, SeaOrmAdminReader, SeaOrmUserGateway,
                 SeaOrmUserReader, Sessions, TransactionalConnection, Users, tx_manager::SeaOrmTxManager,
             },
             identity_provider::JwtIdentityProvider,
@@ -26,7 +26,6 @@ registry! {
         provide(instance(http)),
         provide(instance(database)),
         provide(instance(jwt)),
-        provide(|| Ok(UserAccessControl)),
         provide(|| Ok(ArgonPasswords { semaphore: Arc::new(Semaphore::new(4)) })),
     ],
     scope(Request) [
@@ -39,14 +38,19 @@ registry! {
         provide(|Inject(db)| async move { Ok(Sessions { db }) }),
         provide(|Inject(db)| async move { Ok(SeaOrmUserReader { db }) }),
         provide(|Inject(db)| async move { Ok(SeaOrmAdminReader { db }) }),
-        provide(|Inject(db)| async move { Ok(SeaOrmSessionReader { db }) }),
+        provide(|Inject(db)| async move { Ok(SeaOrmUserGateway { db }) }),
+        provide(|Inject(user_gateway): Inject<SeaOrmUserGateway>| async move {
+            Ok(AdminAccessControl { user_gateway })
+        }),
+        provide(|Inject(user_gateway): Inject<SeaOrmUserGateway>| async move {
+            Ok(UserAccessControl { user_gateway })
+        }),
         provide(|
             InjectCustom(Inject(parts)): InjectCustom<Inject<Parts>>,
             Inject(jwt): Inject<HmacJwtManager>,
-            Inject(session_reader): Inject<SeaOrmSessionReader>,
         | async move {
             let access_token = crate::presentation::api::access_token(&parts.headers);
-            Ok(JwtIdentityProvider { jwt, session_reader, access_token })
+            Ok(JwtIdentityProvider { jwt, access_token })
         }),
         provide(|Inject(user_repo): Inject<Users>| async move {
             Ok(UserService { user_repo })
@@ -97,10 +101,11 @@ registry! {
             Ok(InitializedHandler { admin_reader })
         }),
         provide(|
+            Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(admin_reader): Inject<SeaOrmAdminReader>,
         | async move {
-            Ok(ListAdminsHandler { identity_provider, admin_reader })
+            Ok(ListAdminsHandler { identity_provider, access_control, admin_reader })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
@@ -154,23 +159,26 @@ registry! {
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(user_service): Inject<UserService>,
             Inject(session_repo): Inject<Sessions>,
         | async move {
-            Ok(SetStatusHandler { tx, identity_provider, user_service, session_repo })
+            Ok(SetStatusHandler { tx, identity_provider, access_control, user_service, session_repo })
         }),
         provide(|
+            Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(user_reader): Inject<SeaOrmUserReader>,
         | async move {
-            Ok(GetUserHandler { identity_provider, user_reader })
+            Ok(GetUserHandler { identity_provider, access_control, user_reader })
         }),
         provide(|
+            Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(user_reader): Inject<SeaOrmUserReader>,
         | async move {
-            Ok(ListUsersHandler { identity_provider, user_reader })
+            Ok(ListUsersHandler { identity_provider, access_control, user_reader })
         }),
     ],
 }

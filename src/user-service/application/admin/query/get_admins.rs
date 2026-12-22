@@ -1,4 +1,5 @@
 use crate::{
+    application::admin::access_control::AdminAccessControl,
     application::user::dto::{Filters, Page},
     domain::errors::Result,
     interface::{
@@ -9,13 +10,15 @@ use std::sync::Arc;
 
 pub struct ListAdminsHandler {
     pub identity_provider: Arc<dyn IdentityProvider>,
+    pub access_control: Arc<AdminAccessControl>,
     pub admin_reader: Arc<dyn AdminReader>,
 }
 
 impl QueryHandler<Filters> for ListAdminsHandler {
     type Output = Page;
     async fn handle(&self, filters: Filters) -> Result<Page> {
-        self.identity_provider.require_admin().await?;
+        let identity = self.identity_provider.get_identity()?;
+        self.access_control.ensure_can_read_admins(identity).await?;
         filters.validate_pagination()?;
         self.admin_reader.list(filters).await
     }

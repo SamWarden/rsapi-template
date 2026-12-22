@@ -1,3 +1,4 @@
+pub mod gateway;
 pub mod handler;
 pub mod identity_provider;
 pub mod jwt_manager;

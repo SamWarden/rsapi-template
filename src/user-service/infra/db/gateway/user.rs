@@ -1,27 +1,24 @@
 use crate::{
-    application::{access_control::Principal, auth::Identity},
-    domain::{
-        errors::{Error, Result},
-        user::Status,
-    },
+    application::auth::Identity,
+    domain::{errors::Result, user::Status},
     infra::db::{
         ReadConnection,
         converters::user::status,
         schema::{admin, session, user},
     },
-    interface::reader::session::SessionReader,
+    interface::gateway::user::{UserAccess, UserGateway},
 };
 use async_trait::async_trait;
 use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
 use std::sync::Arc;
 
-pub struct SeaOrmSessionReader {
+pub struct SeaOrmUserGateway {
     pub db: Arc<ReadConnection>,
 }
 
 #[async_trait]
-impl SessionReader for SeaOrmSessionReader {
-    async fn authenticate(&self, identity: Identity) -> Result<Principal> {
+impl UserGateway for SeaOrmUserGateway {
+    async fn get_access(&self, identity: Identity) -> Result<Option<UserAccess>> {
         let is_admin = user::Entity::find_by_id(identity.user_id)
             .join_rev(JoinType::InnerJoin, session::Relation::User.def())
             .join_rev(JoinType::LeftJoin, admin::Relation::User.def())
@@ -32,8 +29,7 @@ impl SessionReader for SeaOrmSessionReader {
             .expr(admin::Column::UserId.is_not_null())
             .into_tuple::<bool>()
             .one(self.db.as_ref())
-            .await?
-            .ok_or(Error::Unauthorized)?;
-        Ok(Principal { identity, is_admin })
+            .await?;
+        Ok(is_admin.map(|is_admin| UserAccess { is_admin }))
     }
 }

@@ -50,7 +50,7 @@ impl UserRepo for Users {
         Ok(())
     }
 
-    async fn save(&self, user: &User) -> Result<()> {
+    async fn update(&self, user: &User) -> Result<()> {
         Entity::update(profile_changes(user))
             .exec_without_returning(self.db.as_ref())
             .await?;

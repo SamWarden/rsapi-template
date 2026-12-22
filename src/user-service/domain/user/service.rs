@@ -65,7 +65,7 @@ impl UserService {
         }
         user.last_name = input.last_name.map(Self::name).transpose()?;
         user.updated_at = OffsetDateTime::now_utc();
-        self.user_repo.save(&user).await?;
+        self.user_repo.update(&user).await?;
         Ok(user)
     }
 
@@ -74,7 +74,7 @@ impl UserService {
         if user.status != status {
             user.status = status;
             user.updated_at = OffsetDateTime::now_utc();
-            self.user_repo.save(&user).await?;
+            self.user_repo.update(&user).await?;
         }
         Ok(())
     }

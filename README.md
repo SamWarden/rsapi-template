@@ -7,7 +7,7 @@ The service uses Axum, Froodi, SeaORM and PostgreSQL 18.
 
 Install Docker with Compose v2 or newer, `just` and OpenSSL. Run `just init-env`
 once on a fresh checkout. It creates a private, Git-ignored `env/` directory
-from `env.template/`, generates the database password and JWT secret, and
+from `env.template/*.env.example`, generates the database password and JWT secret, and
 refuses to overwrite an existing directory.
 
 ```sh
@@ -167,9 +167,15 @@ lasts 30 days at `/api/v1/auth/refresh`. The server stores its SHA-256 digest.
 Only one refresh with a given token can succeed. Clients should serialize
 refresh requests and retain both replacement cookies.
 
-Protected requests validate the access JWT and check the active session and
-current administrator membership in PostgreSQL. Logout uses the access cookie
-because browsers only send the refresh cookie to its own path. If access has
+JWTs identify a user and session with `user_id` and `session_id`. The remaining
+claims control expiration (`exp`), token type (`kind`) and uniqueness (`jti`).
+Protected endpoints and logout require `kind="access"` when a token is supplied.
+Refresh requires `kind="refresh"`. A type mismatch returns HTTP 401.
+Permissions are always read from PostgreSQL, so changes to administrator
+membership take effect on the next request with the same access token.
+
+Logout uses the access cookie because browsers only send the refresh cookie
+to its own path. If access has
 expired, refresh before logging out to revoke the server session. Without an
 access cookie logout only clears the browser cookies.
 
@@ -198,10 +204,12 @@ handler's dependencies directly. The database pool, JWT manager and password
 hasher live for the lifetime of the application.
 
 Froodi supplies Axum request parts when constructing `JwtIdentityProvider`.
-The provider holds the access cookie for one request. Protected handlers
-obtain the authenticated principal without passing tokens through commands
-or queries. Separate handlers update the caller's profile and an administrator's
-chosen user. Both check `UserAccessControl` before starting a transaction.
+The provider's only method, `get_identity()`, verifies the access JWT and
+returns its user and session IDs. A missing cookie yields no identity.
+Protected handlers pass this identity to an action-specific method on
+`UserAccessControl` or `AdminAccessControl`. Both use `UserGateway` to check
+the session and account in a single query that selects only the administrator
+membership flag. Profile updates check permissions before starting a transaction.
 
 Each request gets its own `DbSession`. Froodi shares it between the transaction
 manager and two SeaORM `ConnectionTrait` adapters. Inject `TransactionalConnection`
@@ -215,14 +223,14 @@ SeaORM rolls back any unfinished transaction when the request session is
 dropped, including on errors and cancellation.
 
 The `interface` module defines traits for handlers, authentication and transactions.
-Repository traits live in `interface/repo` and reader traits in `interface/reader`.
-Their SeaORM implementations follow the same per-entity layout in `infra/db/repo`
-and `infra/db/reader`. Use SeaORM entities and SeaQuery expressions for database operations.
+Repository, reader and gateway traits live in `interface/repo`, `interface/reader`
+and `interface/gateway`. Their SeaORM implementations follow the same layout
+under `infra/db`. Use SeaORM entities and SeaQuery expressions for database operations.
 Profile reads use a partial model that excludes the password hash.
 The first administrator is created under a PostgreSQL transaction-level
 advisory lock because an empty table has no administrator row to lock.
 
-Each directory keeps shared operations in `common.rs`.
+Repositories and readers keep shared operations in `common.rs`.
 For example, the user and admin readers share filtering, sorting and pagination.
 Keep database models in `infra/db/schema` and mappings between database and
 application types in `infra/db/converters`.
