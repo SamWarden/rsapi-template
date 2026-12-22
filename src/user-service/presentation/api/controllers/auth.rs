@@ -1,5 +1,3 @@
-use super::{HttpConfig, errors::ApiError, extractors::Json as Body};
-use crate::application::user::dto::Registration;
 use crate::{
     application::{
         auth::{
@@ -10,10 +8,11 @@ use crate::{
                 refresh::RefreshHandler,
             },
         },
-        user::command::create_user::CreateUserHandler,
+        user::{command::create_user::CreateUserHandler, dto::Registration},
     },
     domain::errors::Result,
     interface::handler::CommandHandler,
+    presentation::api::{HttpConfig, errors::ApiError, extractors::Json as Body},
 };
 use axum::{
     Json, Router,

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub struct GetUser {
-    pub target: Option<Uuid>,
+    pub user_id: Uuid,
 }
 
 pub struct GetUserHandler {
@@ -22,10 +22,7 @@ impl QueryHandler<GetUser> for GetUserHandler {
     type Output = User;
     async fn handle(&self, query: GetUser) -> Result<User> {
         let identity = self.identity_provider.get_identity()?;
-        let id = self
-            .access_control
-            .ensure_can_read_user(identity, query.target)
-            .await?;
-        self.user_reader.get(id).await
+        self.access_control.ensure_can_read_user(identity).await?;
+        self.user_reader.get(query.user_id).await
     }
 }

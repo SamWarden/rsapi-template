@@ -1,22 +1,28 @@
-use super::errors::{ApiError, reject};
 use crate::infra::db::SeaOrmUserReader;
-use axum::{Json, http::StatusCode};
+use crate::presentation::api::errors::{ApiError, reject};
+use axum::{Json, Router, http::StatusCode, routing::get};
 use froodi::Inject;
 use serde::Serialize;
 use utoipa::ToSchema;
 
 #[derive(Serialize, ToSchema)]
-pub(super) struct Health {
+pub struct Health {
     status: &'static str,
 }
 
+pub fn router() -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/ready", get(ready))
+}
+
 #[utoipa::path(get,path="/health",tag="health",responses((status=200,body=Health)))]
-pub(super) async fn health() -> Json<Health> {
+pub async fn health() -> Json<Health> {
     Json(Health { status: "ok" })
 }
 
 #[utoipa::path(get,path="/ready",tag="health",responses((status=200,body=Health),(status=503,body=ApiError)))]
-pub(super) async fn ready(Inject(users): Inject<SeaOrmUserReader>) -> axum::response::Response {
+pub async fn ready(Inject(users): Inject<SeaOrmUserReader>) -> axum::response::Response {
     use axum::response::IntoResponse;
     match users.check_ready().await {
         Ok(_) => health().await.into_response(),

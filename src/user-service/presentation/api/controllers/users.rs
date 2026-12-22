@@ -1,29 +1,15 @@
-use super::{
-    errors::ApiError,
-    extractors::{Json as Body, Path, Query},
-    profile_update::ProfileUpdateRequest,
-};
-use crate::application::user::dto::Registration;
 use crate::{
-    application::{
-        admin::{
-            command::initialize::{InitializeHandler, InitializedAdmin},
-            query::{
-                get_admins::ListAdminsHandler,
-                initialized::{Initialized, InitializedHandler},
-            },
+    application::user::{
+        command::{
+            set_status::{SetStatus, SetStatusHandler},
+            update_user::{UpdateUser, UpdateUserHandler},
+            update_user_me::UpdateUserMeHandler,
         },
-        user::{
-            command::{
-                set_status::{SetStatus, SetStatusHandler},
-                update_user::{UpdateUser, UpdateUserHandler},
-                update_user_me::UpdateUserMeHandler,
-            },
-            dto::{Filters, Page},
-            query::{
-                get_user::{GetUser, GetUserHandler},
-                get_users::ListUsersHandler,
-            },
+        dto::{Filters, Page},
+        query::{
+            get_user::{GetUser, GetUserHandler},
+            get_user_me::{GetUserMe, GetUserMeHandler},
+            get_users::ListUsersHandler,
         },
     },
     domain::{
@@ -31,6 +17,11 @@ use crate::{
         user::{Status, User},
     },
     interface::handler::{CommandHandler, QueryHandler},
+    presentation::api::{
+        errors::ApiError,
+        extractors::{Json as Body, Path, Query},
+        profile_update::ProfileUpdateRequest,
+    },
 };
 use axum::{
     Json, Router,
@@ -42,42 +33,11 @@ use uuid::Uuid;
 
 pub fn router() -> Router {
     Router::new()
-        .route("/admins/initialized", get(initialized))
-        .route("/admins/initialize", post(initialize))
-        .route("/admins", get(admins))
         .route("/users", get(users))
         .route("/users/me", get(me).put(update_me))
         .route("/users/{id}", get(user).put(update_user))
         .route("/users/{id}/activate", post(activate))
         .route("/users/{id}/deactivate", post(deactivate))
-}
-
-/// Check whether the first administrator exists.
-#[utoipa::path(get,path="/admins/initialized",tag="admins",responses((status=200,body=Initialized)))]
-pub async fn initialized(
-    InjectTransient(handler): InjectTransient<InitializedHandler>,
-) -> Result<Json<Initialized>> {
-    handler.handle(()).await.map(Json)
-}
-
-/// Create the first administrator once. Sign in separately.
-#[utoipa::path(post,path="/admins/initialize",tag="admins",request_body=Registration,
-    responses((status=201,body=InitializedAdmin),(status=409,body=ApiError),(status=422,body=ApiError)))]
-pub async fn initialize(
-    InjectTransient(handler): InjectTransient<InitializeHandler>,
-    Body { value: input }: Body<Registration>,
-) -> Result<(StatusCode, Json<InitializedAdmin>)> {
-    Ok((StatusCode::CREATED, Json(handler.handle(input).await?)))
-}
-
-/// List administrators (admin only).
-#[utoipa::path(get,path="/admins",tag="admins",params(Filters),security(("access_token"=[])),
-    responses((status=200,body=Page),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError)))]
-pub async fn admins(
-    InjectTransient(handler): InjectTransient<ListAdminsHandler>,
-    Query { value: filters }: Query<Filters>,
-) -> Result<Json<Page>> {
-    handler.handle(filters).await.map(Json)
 }
 
 /// List users (admin only).
@@ -93,8 +53,8 @@ pub async fn users(
 /// Read your profile.
 #[utoipa::path(get,path="/users/me",tag="users",security(("access_token"=[])),
     responses((status=200,body=User),(status=401,body=ApiError)))]
-pub async fn me(InjectTransient(handler): InjectTransient<GetUserHandler>) -> Result<Json<User>> {
-    handler.handle(GetUser { target: None }).await.map(Json)
+pub async fn me(InjectTransient(handler): InjectTransient<GetUserMeHandler>) -> Result<Json<User>> {
+    handler.handle(GetUserMe).await.map(Json)
 }
 
 /// Update your profile.
@@ -114,7 +74,7 @@ pub async fn user(
     InjectTransient(handler): InjectTransient<GetUserHandler>,
     Path { value: id }: Path<Uuid>,
 ) -> Result<Json<User>> {
-    handler.handle(GetUser { target: Some(id) }).await.map(Json)
+    handler.handle(GetUser { user_id: id }).await.map(Json)
 }
 
 /// Update a user profile (admin only).

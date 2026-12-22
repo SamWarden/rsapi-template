@@ -76,7 +76,10 @@ registry! {
                     create_user::CreateUserHandler, set_status::SetStatusHandler,
                     update_user::UpdateUserHandler, update_user_me::UpdateUserMeHandler,
                 },
-                query::{get_user::GetUserHandler, get_users::ListUsersHandler},
+                query::{
+                    get_user::GetUserHandler, get_user_me::GetUserMeHandler,
+                    get_users::ListUsersHandler,
+                },
             },
         },
         domain::{admin::AdminService, user::UserService},
@@ -172,6 +175,13 @@ registry! {
             Inject(user_reader): Inject<SeaOrmUserReader>,
         | async move {
             Ok(GetUserHandler { identity_provider, access_control, user_reader })
+        }),
+        provide(|
+            Inject(access_control),
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(user_reader): Inject<SeaOrmUserReader>,
+        | async move {
+            Ok(GetUserMeHandler { identity_provider, access_control, user_reader })
         }),
         provide(|
             Inject(access_control),

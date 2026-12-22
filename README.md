@@ -197,11 +197,16 @@ closes its pool, clones a database per case with `CREATE DATABASE ... TEMPLATE`
 and drops the clones and template afterwards. Tests exercise the Axum router
 with the same Froodi providers as the server.
 
-The source root is `src/user-service`. Start with `presentation/api` for HTTP
-routing, cookies, error mapping and OpenAPI. Each use case lives in a feature's
-`application/*/command` or `application/*/query` module. Froodi injects each
-handler's dependencies directly. The database pool, JWT manager and password
-hasher live for the lifetime of the application.
+The source root is `src/user-service`. HTTP controllers live in
+`presentation/api/controllers`. Each controller defines its own routes.
+`presentation/api/router.rs` groups authentication, administrator and user
+routes under `/api/v1` and mounts the health checks at the root.
+
+Each use case lives in a feature's `application/*/command` or
+`application/*/query` module. For example, `GetUserMe` reads the caller's
+profile from the active session. `GetUser` requires a user ID and administrator
+access. Froodi injects each handler's dependencies directly. The database pool,
+JWT manager and password hasher live for the lifetime of the application.
 
 Froodi supplies Axum request parts when constructing `JwtIdentityProvider`.
 The provider's only method, `get_identity()`, verifies the access JWT and

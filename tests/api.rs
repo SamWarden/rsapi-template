@@ -324,6 +324,7 @@ async fn access_control(c: Client) {
     c.get("/users/me", "").await.expect(401);
     c.post("/auth/refresh", "", Value::Null).await.expect(401);
     let path = format!("/users/{}", user.id());
+    c.get(&path, "").await.expect(401);
     for uri in ["/users", "/admins", &path] {
         c.get(uri, user.access()).await.expect(403);
     }
@@ -372,6 +373,10 @@ async fn admin_user_lifecycle(c: Client) {
     let user = c.signup("alice").await;
     let second = c.login("alice").await.expect(200);
     let path = format!("/users/{}", user.id());
+    let me = c.get("/users/me", admin.access()).await.expect(200);
+    let by_id = c.get(&path, admin.access()).await.expect(200);
+    assert_eq!(me.body["id"], admin.id());
+    assert_eq!(by_id.body["id"], user.id());
     c.get("/users/bad-id", admin.access()).await.expect(400);
     c.get(&format!("/users/{}", Uuid::new_v4()), admin.access())
         .await

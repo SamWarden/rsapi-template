@@ -1,4 +1,4 @@
-use super::{auth, health, users};
+use super::controllers::{admins, auth, health, users};
 use utoipa::{
     Modify, OpenApi,
     openapi::security::{ApiKey, ApiKeyValue, SecurityScheme},
@@ -16,9 +16,9 @@ use utoipa::{
         auth::login,
         auth::refresh,
         auth::logout,
-        users::initialize,
-        users::initialized,
-        users::admins,
+        admins::initialize,
+        admins::initialized,
+        admins::admins,
         users::users,
         users::me,
         users::update_me,

@@ -22,12 +22,14 @@ impl UserAccessControl {
         Ok(())
     }
 
-    pub async fn ensure_can_read_user(
-        &self,
-        identity: Option<Identity>,
-        target: Option<Uuid>,
-    ) -> Result<Uuid> {
-        self.authorize_profile(identity, target).await
+    pub async fn ensure_can_read_user(&self, identity: Option<Identity>) -> Result<()> {
+        require_admin(self.user_gateway.as_ref(), identity).await?;
+        Ok(())
+    }
+
+    pub async fn ensure_can_read_own_profile(&self, identity: Option<Identity>) -> Result<Uuid> {
+        let (actor, _) = require_active_user(self.user_gateway.as_ref(), identity).await?;
+        Ok(actor.user_id)
     }
 
     pub async fn ensure_can_change_user(
@@ -35,7 +37,13 @@ impl UserAccessControl {
         identity: Option<Identity>,
         target: Option<Uuid>,
     ) -> Result<Uuid> {
-        self.authorize_profile(identity, target).await
+        let (actor, access) = require_active_user(self.user_gateway.as_ref(), identity).await?;
+        // Explicit IDs are admin-only, even when the caller supplied their own ID.
+        match target {
+            None => Ok(actor.user_id),
+            Some(id) if access.is_admin => Ok(id),
+            Some(_) => Err(Error::Forbidden),
+        }
     }
 
     pub async fn ensure_can_change_user_status(
@@ -49,19 +57,5 @@ impl UserAccessControl {
             return Err(Error::Forbidden);
         }
         Ok(actor.user_id)
-    }
-
-    async fn authorize_profile(
-        &self,
-        identity: Option<Identity>,
-        target: Option<Uuid>,
-    ) -> Result<Uuid> {
-        let (actor, access) = require_active_user(self.user_gateway.as_ref(), identity).await?;
-        // Explicit IDs are admin-only, even when the caller supplied their own ID.
-        match target {
-            None => Ok(actor.user_id),
-            Some(id) if access.is_admin => Ok(id),
-            Some(_) => Err(Error::Forbidden),
-        }
     }
 }
