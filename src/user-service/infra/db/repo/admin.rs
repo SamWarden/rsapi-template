@@ -1,11 +1,18 @@
-use super::common::exists;
+use super::common::lock_transaction;
 use crate::{
-    domain::errors::Result, infra::db::TransactionalConnection, interface::repo::admin::AdminRepo,
+    domain::errors::Result,
+    infra::db::{
+        TransactionalConnection,
+        schema::admin::{ActiveModel, Entity},
+    },
+    interface::repo::admin::AdminRepo,
 };
 use async_trait::async_trait;
-use sea_orm::{ConnectionTrait, raw_sql};
+use sea_orm::{EntityTrait, SelectExt, Set};
 use std::sync::Arc;
 use uuid::Uuid;
+
+const ADMIN_INIT_LOCK: i64 = i64::from_be_bytes(*b"adm-init");
 
 pub struct Admins {
     pub db: Arc<TransactionalConnection>,
@@ -14,23 +21,14 @@ pub struct Admins {
 #[async_trait]
 impl AdminRepo for Admins {
     async fn initialized_for_update(&self) -> Result<bool> {
-        // There is no row to lock until the first administrator exists.
-        self.db
-            .execute_unprepared("LOCK TABLE admins IN SHARE ROW EXCLUSIVE MODE")
-            .await?;
-        exists(
-            self.db.as_ref(),
-            raw_sql!(Postgres, "SELECT 1 FROM admins LIMIT 1"),
-        )
-        .await
+        // Serialize initializers even when there is no administrator row to lock.
+        lock_transaction(self.db.as_ref(), ADMIN_INIT_LOCK).await?;
+        Ok(Entity::find().exists(self.db.as_ref()).await?)
     }
 
     async fn add(&self, id: Uuid) -> Result<()> {
-        self.db
-            .execute_raw(raw_sql!(
-                Postgres,
-                "INSERT INTO admins (user_id) VALUES ({id})"
-            ))
+        Entity::insert(ActiveModel { user_id: Set(id) })
+            .exec_without_returning(self.db.as_ref())
             .await?;
         Ok(())
     }

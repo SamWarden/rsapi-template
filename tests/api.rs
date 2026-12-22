@@ -31,6 +31,8 @@ fn main() {
             fixture.case("initialize_once", initialize_once),
             fixture.case("initialization_conflict", initialization_conflict),
             fixture.case("rotation_and_logout", rotation_and_logout),
+            fixture.container_case("expired_session", expired_session),
+            fixture.case("request_identity", request_identity),
             fixture.case("access_control", access_control),
             fixture.case("admin_user_lifecycle", admin_user_lifecycle),
             fixture.case("filtered_lists", filtered_lists),
@@ -264,6 +266,51 @@ async fn rotation_and_logout(c: Client) {
         .await
         .expect(401);
     c.get("/users/me", second.access()).await.expect(200);
+}
+
+async fn expired_session(app: Container) {
+    use sea_orm::sea_query::{Expr, Query};
+
+    let db = app.get::<DatabaseConnection>().await.unwrap();
+    let client = Client::new(app);
+    let user = client.signup("alice").await;
+    // Expire the database session while both signed tokens are still valid.
+    let expire = Query::update()
+        .table("sessions")
+        .value("expires_at", Expr::current_timestamp())
+        .to_owned();
+    assert_eq!(db.execute(&expire).await.unwrap().rows_affected(), 1);
+    client.get("/users/me", user.access()).await.expect(401);
+    client
+        .post("/auth/refresh", user.refresh(), Value::Null)
+        .await
+        .expect(401);
+}
+
+async fn request_identity(c: Client) {
+    let alice = c.signup("alice").await;
+    let bob = c.signup("bobby").await;
+    let cookies = format!("theme=dark; {}; {}", alice.access(), bob.refresh());
+    let (a, b, anonymous) = tokio::join!(
+        c.get("/users/me", &cookies),
+        c.get("/users/me", bob.access()),
+        c.get("/users/me", alice.refresh()),
+    );
+    assert_eq!(a.expect(200).body["id"], alice.id());
+    assert_eq!(b.expect(200).body["id"], bob.id());
+    anonymous.expect(401);
+    c.get("/users/me", "access_token=invalid").await.expect(401);
+    c.post("/auth/logout", "", Value::Null).await.expect(204);
+    c.post("/auth/logout", "access_token=invalid", Value::Null)
+        .await
+        .expect(401);
+    c.post("/auth/logout", alice.access(), Value::Null)
+        .await
+        .expect(204);
+    c.post("/auth/logout", alice.access(), Value::Null)
+        .await
+        .expect(204);
+    c.get("/users/me", bob.access()).await.expect(200);
 }
 
 async fn access_control(c: Client) {
@@ -562,7 +609,7 @@ async fn cancelled_transaction(app: Container) {
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
 
-    // Retrying the same registration also proves that the table lock was released.
+    // Retrying the same registration also proves that the initialization lock was released.
     let next = app.enter_build().unwrap();
     let tx = next.get::<SeaOrmTxManager>().await.unwrap();
     let admins = next.get::<AdminService>().await.unwrap();

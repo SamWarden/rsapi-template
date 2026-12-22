@@ -23,13 +23,12 @@ pub struct SetStatusHandler {
     pub session_repo: Arc<dyn SessionRepo>,
 }
 
-impl CommandHandler<(&str, SetStatus)> for SetStatusHandler {
+impl CommandHandler<SetStatus> for SetStatusHandler {
     type Output = ();
-    async fn handle(&self, (token, command): (&str, SetStatus)) -> Result<()> {
+    async fn handle(&self, command: SetStatus) -> Result<()> {
         let SetStatus { user_id, status } = command;
-        let actor = self.identity_provider.current(token).await?;
-        actor.require_admin()?;
-        if actor.identity.user_id == user_id && status == Status::Inactive {
+        let actor = self.identity_provider.require_admin().await?;
+        if actor.user_id == user_id && status == Status::Inactive {
             return Err(Error::Forbidden);
         }
         self.tx.begin().await?;
@@ -38,7 +37,7 @@ impl CommandHandler<(&str, SetStatus)> for SetStatusHandler {
             self.session_repo.revoke_all(user_id).await?;
         }
         self.tx.commit().await?;
-        tracing::info!(%user_id, actor = %actor.identity.user_id, active = status == Status::Active, "Status changed");
+        tracing::info!(%user_id, actor = %actor.user_id, active = status == Status::Active, "Status changed");
         Ok(())
     }
 }

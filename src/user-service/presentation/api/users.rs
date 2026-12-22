@@ -1,5 +1,4 @@
 use super::{
-    auth::access,
     errors::ApiError,
     extractors::{Json as Body, Path, Query},
     profile_update::ProfileUpdateRequest,
@@ -18,6 +17,7 @@ use crate::{
             command::{
                 set_status::{SetStatus, SetStatusHandler},
                 update_user::{UpdateUser, UpdateUserHandler},
+                update_user_me::UpdateUserMeHandler,
             },
             dto::{Filters, Page},
             query::{
@@ -37,7 +37,6 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use axum_extra::extract::CookieJar;
 use froodi::InjectTransient;
 use uuid::Uuid;
 
@@ -76,10 +75,9 @@ pub async fn initialize(
     responses((status=200,body=Page),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError)))]
 pub async fn admins(
     InjectTransient(handler): InjectTransient<ListAdminsHandler>,
-    jar: CookieJar,
     Query { value: filters }: Query<Filters>,
 ) -> Result<Json<Page>> {
-    handler.handle((access(&jar), filters)).await.map(Json)
+    handler.handle(filters).await.map(Json)
 }
 
 /// List users (admin only).
@@ -87,43 +85,26 @@ pub async fn admins(
     responses((status=200,body=Page),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError)))]
 pub async fn users(
     InjectTransient(handler): InjectTransient<ListUsersHandler>,
-    jar: CookieJar,
     Query { value: filters }: Query<Filters>,
 ) -> Result<Json<Page>> {
-    handler.handle((access(&jar), filters)).await.map(Json)
+    handler.handle(filters).await.map(Json)
 }
 
 /// Read your profile.
 #[utoipa::path(get,path="/users/me",tag="users",security(("access_token"=[])),
     responses((status=200,body=User),(status=401,body=ApiError)))]
-pub async fn me(
-    InjectTransient(handler): InjectTransient<GetUserHandler>,
-    jar: CookieJar,
-) -> Result<Json<User>> {
-    handler
-        .handle((access(&jar), GetUser { target: None }))
-        .await
-        .map(Json)
+pub async fn me(InjectTransient(handler): InjectTransient<GetUserHandler>) -> Result<Json<User>> {
+    handler.handle(GetUser { target: None }).await.map(Json)
 }
 
 /// Update your profile.
 #[utoipa::path(put,path="/users/me",tag="users",request_body=ProfileUpdateRequest,security(("access_token"=[])),
     responses((status=200,body=User),(status=401,body=ApiError),(status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn update_me(
-    InjectTransient(handler): InjectTransient<UpdateUserHandler>,
-    jar: CookieJar,
+    InjectTransient(handler): InjectTransient<UpdateUserMeHandler>,
     Body { value: input }: Body<ProfileUpdateRequest>,
 ) -> Result<Json<User>> {
-    handler
-        .handle((
-            access(&jar),
-            UpdateUser {
-                target: None,
-                profile: input.into(),
-            },
-        ))
-        .await
-        .map(Json)
+    handler.handle(input.into()).await.map(Json)
 }
 
 /// Read a user profile (admin only).
@@ -131,13 +112,9 @@ pub async fn update_me(
     responses((status=200,body=User),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError)))]
 pub async fn user(
     InjectTransient(handler): InjectTransient<GetUserHandler>,
-    jar: CookieJar,
     Path { value: id }: Path<Uuid>,
 ) -> Result<Json<User>> {
-    handler
-        .handle((access(&jar), GetUser { target: Some(id) }))
-        .await
-        .map(Json)
+    handler.handle(GetUser { target: Some(id) }).await.map(Json)
 }
 
 /// Update a user profile (admin only).
@@ -145,18 +122,14 @@ pub async fn user(
     responses((status=200,body=User),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError),(status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn update_user(
     InjectTransient(handler): InjectTransient<UpdateUserHandler>,
-    jar: CookieJar,
     Path { value: id }: Path<Uuid>,
     Body { value: input }: Body<ProfileUpdateRequest>,
 ) -> Result<Json<User>> {
     handler
-        .handle((
-            access(&jar),
-            UpdateUser {
-                target: Some(id),
-                profile: input.into(),
-            },
-        ))
+        .handle(UpdateUser {
+            user_id: id,
+            profile: input.into(),
+        })
         .await
         .map(Json)
 }
@@ -166,17 +139,13 @@ pub async fn update_user(
     responses((status=204,description="Status changed"),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError)))]
 pub async fn activate(
     InjectTransient(handler): InjectTransient<SetStatusHandler>,
-    jar: CookieJar,
     Path { value: id }: Path<Uuid>,
 ) -> Result<StatusCode> {
     handler
-        .handle((
-            access(&jar),
-            SetStatus {
-                user_id: id,
-                status: Status::Active,
-            },
-        ))
+        .handle(SetStatus {
+            user_id: id,
+            status: Status::Active,
+        })
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -186,17 +155,13 @@ pub async fn activate(
     responses((status=204,description="Status changed"),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError)))]
 pub async fn deactivate(
     InjectTransient(handler): InjectTransient<SetStatusHandler>,
-    jar: CookieJar,
     Path { value: id }: Path<Uuid>,
 ) -> Result<StatusCode> {
     handler
-        .handle((
-            access(&jar),
-            SetStatus {
-                user_id: id,
-                status: Status::Inactive,
-            },
-        ))
+        .handle(SetStatus {
+            user_id: id,
+            status: Status::Inactive,
+        })
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

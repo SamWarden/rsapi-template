@@ -16,14 +16,10 @@ pub struct GetUserHandler {
     pub user_reader: Arc<dyn UserReader>,
 }
 
-impl QueryHandler<(&str, GetUser)> for GetUserHandler {
+impl QueryHandler<GetUser> for GetUserHandler {
     type Output = User;
-    async fn handle(&self, (token, query): (&str, GetUser)) -> Result<User> {
-        let id = self
-            .identity_provider
-            .current(token)
-            .await?
-            .user_id(query.target)?;
+    async fn handle(&self, query: GetUser) -> Result<User> {
+        let id = self.identity_provider.user_id(query.target).await?;
         self.user_reader.get(id).await
     }
 }

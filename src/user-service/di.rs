@@ -5,10 +5,12 @@ use sea_orm::DatabaseConnection;
 
 #[fragment(pub infrastructure(database, http, jwt))]
 registry! {
+    use axum::http::request::Parts;
     use std::sync::Arc;
-    use froodi::{DefaultScope::{App, Request}, Inject, instance};
+    use froodi::{DefaultScope::{App, Request}, Inject, InjectCustom, instance};
     use tokio::sync::Semaphore;
     use crate::{
+        application::user::access_control::UserAccessControl,
         domain::{admin::AdminService, user::UserService},
         infra::{
             db::{
@@ -24,6 +26,7 @@ registry! {
         provide(instance(http)),
         provide(instance(database)),
         provide(instance(jwt)),
+        provide(|| Ok(UserAccessControl)),
         provide(|| Ok(ArgonPasswords { semaphore: Arc::new(Semaphore::new(4)) })),
     ],
     scope(Request) [
@@ -38,10 +41,12 @@ registry! {
         provide(|Inject(db)| async move { Ok(SeaOrmAdminReader { db }) }),
         provide(|Inject(db)| async move { Ok(SeaOrmSessionReader { db }) }),
         provide(|
+            InjectCustom(Inject(parts)): InjectCustom<Inject<Parts>>,
             Inject(jwt): Inject<HmacJwtManager>,
             Inject(session_reader): Inject<SeaOrmSessionReader>,
         | async move {
-            Ok(JwtIdentityProvider { jwt, session_reader })
+            let access_token = crate::presentation::api::access_token(&parts.headers);
+            Ok(JwtIdentityProvider { jwt, session_reader, access_token })
         }),
         provide(|Inject(user_repo): Inject<Users>| async move {
             Ok(UserService { user_repo })
@@ -63,7 +68,10 @@ registry! {
             },
             auth::command::{login::LoginHandler, logout::LogoutHandler, refresh::RefreshHandler},
             user::{
-                command::{create_user::CreateUserHandler, update_user::UpdateUserHandler, set_status::SetStatusHandler},
+                command::{
+                    create_user::CreateUserHandler, set_status::SetStatusHandler,
+                    update_user::UpdateUserHandler, update_user_me::UpdateUserMeHandler,
+                },
                 query::{get_user::GetUserHandler, get_users::ListUsersHandler},
             },
         },
@@ -106,10 +114,10 @@ registry! {
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
-            Inject(jwt): Inject<HmacJwtManager>,
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(session_repo): Inject<Sessions>,
         | async move {
-            Ok(LogoutHandler { tx, jwt, session_repo })
+            Ok(LogoutHandler { tx, identity_provider, session_repo })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
@@ -131,9 +139,18 @@ registry! {
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
             Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(access_control),
             Inject(user_service): Inject<UserService>,
         | async move {
-            Ok(UpdateUserHandler { tx, identity_provider, user_service })
+            Ok(UpdateUserHandler { tx, identity_provider, access_control, user_service })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(access_control),
+            Inject(user_service): Inject<UserService>,
+        | async move {
+            Ok(UpdateUserMeHandler { tx, identity_provider, access_control, user_service })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,

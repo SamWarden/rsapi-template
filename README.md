@@ -5,32 +5,49 @@ The service uses Axum, Froodi, SeaORM and PostgreSQL 18.
 
 ## Start with Docker Compose
 
-Install Docker with Compose v2 or newer, `just` and OpenSSL. Export secrets in
-the shell that will run the commands. Generate these values once per installation
-and keep them in a secret manager. Reuse the database password with the same volume.
+Install Docker with Compose v2 or newer, `just` and OpenSSL. Run `just init-env`
+once on a fresh checkout. It creates a private, Git-ignored `env/` directory
+from `env.template/`, generates the database password and JWT secret, and
+refuses to overwrite an existing directory.
 
 ```sh
-export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-export JWT_SECRET="$(openssl rand -hex 32)"
+just init-env
 just up
 curl -fsS http://127.0.0.1:8080/ready
 ```
+
+`docker-compose.yaml` loads each service's settings through `env_file`.
+
+| File | Used by | Settings |
+| --- | --- | --- |
+| `env/postgres.env` | PostgreSQL | Database name, user and password |
+| `env/database.env` | API and migrations | Database URL and log filter |
+| `env/api.env` | API | Listener, JWT secret, token lifetimes and cookie security |
+
+If you already have a database volume, keep its credentials. Set the same
+password in `env/postgres.env` and the URL in `env/database.env` before starting
+the stack. Keep the existing JWT secret to preserve signed tokens.
 
 Compose starts PostgreSQL, applies migrations and starts the API on
 `127.0.0.1:8080`. Use `just down` to stop the stack and keep the database volume.
 
 - [RapiDoc](http://127.0.0.1:8080/docs) displays the [OpenAPI document](http://127.0.0.1:8080/api-docs/openapi.json).
 - `GET /health` checks the HTTP process. `GET /ready` also checks the database schema.
-- `POSTGRES_PORT` and `API_PORT` override the Compose host ports (5432 and 8080).
+- `POSTGRES_PORT` and `API_PORT` are shell overrides for the published host ports (5432 and 8080).
   The API listens on port 8080 inside the container.
 
 ## Run with Cargo
 
-Install stable Rust with rustfmt and Clippy. With the secrets exported above,
-run the following commands instead of starting the whole stack.
+Install stable Rust with rustfmt and Clippy. After `just init-env`, start
+PostgreSQL and export the generated local settings in your shell. The Cargo
+recipes connect through the published host port.
 
 ```sh
 just db
+set -a
+. ./env/postgres.env
+. ./env/api.env
+set +a
 just migrate
 just run
 ```
@@ -48,7 +65,7 @@ for the same behavior.
 
 | Variable | Binary default | Meaning |
 | --- | --- | --- |
-| `DATABASE_URL` | Required | PostgreSQL URL. Compose and the local just recipes can build it from `POSTGRES_PASSWORD`. |
+| `DATABASE_URL` | Required | PostgreSQL URL. `just init-env` generates the Compose URL. Cargo recipes default to the local database. |
 | `JWT_SECRET` | Required for API | Random signing secret of at least 32 bytes. |
 | `JWT_ACCESS_TTL` | `30m` | Lifetime of the access token and cookie. |
 | `JWT_REFRESH_TTL` | `30d` | Lifetime of the refresh token, cookie and session. |
@@ -59,11 +76,12 @@ for the same behavior.
 Each component declares its typed settings with `envconfig`. Durations use
 `humantime` syntax and must resolve to positive whole seconds. The refresh
 lifetime must exceed the access lifetime and cannot exceed 365 days. For example,
-to use a 90-minute access token and a one-day session, export these before startup.
+to use a 90-minute access token and a one-day session, set these in
+`env/api.env` for Compose or export them before running the binary.
 
 ```sh
-export JWT_ACCESS_TTL="1h 30m"
-export JWT_REFRESH_TTL=24h
+JWT_ACCESS_TTL="1h 30m"
+JWT_REFRESH_TTL=24h
 ```
 
 For deployment, use HTTPS and explicitly set `SECURE_COOKIES=true`. Use separate
@@ -179,6 +197,12 @@ routing, cookies, error mapping and OpenAPI. Each use case lives in a feature's
 handler's dependencies directly. The database pool, JWT manager and password
 hasher live for the lifetime of the application.
 
+Froodi supplies Axum request parts when constructing `JwtIdentityProvider`.
+The provider holds the access cookie for one request. Protected handlers
+obtain the authenticated principal without passing tokens through commands
+or queries. Separate handlers update the caller's profile and an administrator's
+chosen user. Both check `UserAccessControl` before starting a transaction.
+
 Each request gets its own `DbSession`. Froodi shares it between the transaction
 manager and two SeaORM `ConnectionTrait` adapters. Inject `TransactionalConnection`
 into repositories to require an active transaction for every statement. Inject
@@ -193,7 +217,12 @@ dropped, including on errors and cancellation.
 The `interface` module defines traits for handlers, authentication and transactions.
 Repository traits live in `interface/repo` and reader traits in `interface/reader`.
 Their SeaORM implementations follow the same per-entity layout in `infra/db/repo`
-and `infra/db/reader`. Each directory keeps shared operations in `common.rs`.
+and `infra/db/reader`. Use SeaORM entities and SeaQuery expressions for database operations.
+Profile reads use a partial model that excludes the password hash.
+The first administrator is created under a PostgreSQL transaction-level
+advisory lock because an empty table has no administrator row to lock.
+
+Each directory keeps shared operations in `common.rs`.
 For example, the user and admin readers share filtering, sorting and pagination.
 Keep database models in `infra/db/schema` and mappings between database and
 application types in `infra/db/converters`.

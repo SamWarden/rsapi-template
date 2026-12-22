@@ -15,12 +15,17 @@ use crate::{
     domain::errors::Result,
     interface::handler::CommandHandler,
 };
-use axum::{Json, Router, http::StatusCode, routing::post};
+use axum::{
+    Json, Router,
+    http::{HeaderMap, StatusCode},
+    routing::post,
+};
 use axum_extra::extract::{
     CookieJar,
     cookie::{Cookie, SameSite},
 };
 use froodi::{Inject, InjectTransient};
+use secrecy::SecretString;
 use time::Duration;
 
 type LoginResponse = (StatusCode, CookieJar, Json<Identity>);
@@ -33,10 +38,12 @@ pub fn router() -> Router {
         .route("/auth/logout", post(logout))
 }
 
-pub fn access(jar: &CookieJar) -> &str {
-    jar.get("access_token")
+pub(crate) fn access_token(headers: &HeaderMap) -> Option<SecretString> {
+    CookieJar::from_headers(headers)
+        .get("access_token")
         .map(Cookie::value)
-        .unwrap_or_default()
+        .filter(|value| !value.is_empty())
+        .map(SecretString::from)
 }
 
 /// Register and set both HttpOnly cookies.
@@ -97,9 +104,8 @@ pub async fn refresh(
 pub async fn logout(
     InjectTransient(handler): InjectTransient<LogoutHandler>,
     Inject(cfg): Inject<HttpConfig>,
-    jar: CookieJar,
 ) -> Result<(StatusCode, CookieJar)> {
-    handler.handle(access(&jar)).await?;
+    handler.handle(()).await?;
     Ok((StatusCode::NO_CONTENT, cookies(&cfg, None)))
 }
 

@@ -4,7 +4,7 @@ use crate::{
     infra::db::{
         ReadConnection,
         converters::user::status,
-        schema::user::{Column, Entity},
+        schema::user::{Column, Entity, Profile},
     },
 };
 use sea_orm::{ColumnTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select};
@@ -32,6 +32,7 @@ pub(super) async fn list_profiles(
     let data = query
         .limit(filters.limit)
         .offset(filters.offset)
+        .into_partial_model::<Profile>()
         .all(db)
         .await?
         .into_iter()

@@ -4,8 +4,9 @@ use crate::{
         errors::{Error, Result},
         user::{Status, User},
     },
-    infra::db::schema::user::{Column, Model},
+    infra::db::schema::user::{ActiveModel, Column, Profile},
 };
+use sea_orm::Set;
 
 pub(in crate::infra::db) fn status(value: Status) -> &'static str {
     match value {
@@ -14,10 +15,22 @@ pub(in crate::infra::db) fn status(value: Status) -> &'static str {
     }
 }
 
-impl TryFrom<Model> for User {
+pub(in crate::infra::db) fn profile_changes(user: &User) -> ActiveModel {
+    ActiveModel {
+        id: Set(user.id),
+        username: Set(user.username.clone()),
+        first_name: Set(user.first_name.clone()),
+        last_name: Set(user.last_name.clone()),
+        status: Set(status(user.status).to_owned()),
+        updated_at: Set(user.updated_at),
+        ..Default::default()
+    }
+}
+
+impl TryFrom<Profile> for User {
     type Error = Error;
 
-    fn try_from(row: Model) -> Result<Self> {
+    fn try_from(row: Profile) -> Result<Self> {
         Ok(Self {
             id: row.id,
             email: row.email,

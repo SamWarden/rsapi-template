@@ -1,7 +1,7 @@
 use super::errors::{ApiError, reject};
+use crate::infra::db::SeaOrmUserReader;
 use axum::{Json, http::StatusCode};
 use froodi::Inject;
-use sea_orm::{ConnectionTrait, DatabaseConnection};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -16,9 +16,9 @@ pub(super) async fn health() -> Json<Health> {
 }
 
 #[utoipa::path(get,path="/ready",tag="health",responses((status=200,body=Health),(status=503,body=ApiError)))]
-pub(super) async fn ready(Inject(db): Inject<DatabaseConnection>) -> axum::response::Response {
+pub(super) async fn ready(Inject(users): Inject<SeaOrmUserReader>) -> axum::response::Response {
     use axum::response::IntoResponse;
-    match db.execute_unprepared("SELECT 1 FROM users LIMIT 1").await {
+    match users.check_ready().await {
         Ok(_) => health().await.into_response(),
         Err(_) => reject(
             StatusCode::SERVICE_UNAVAILABLE,
