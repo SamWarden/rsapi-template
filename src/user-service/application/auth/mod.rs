@@ -1,6 +1,8 @@
 pub mod command;
-mod context;
 mod dto;
+mod registration;
+mod session;
 
-pub use context::AuthContext;
 pub use dto::{AuthResult, Identity};
+pub(crate) use registration::prepare_registration;
+pub(crate) use session::start_session;

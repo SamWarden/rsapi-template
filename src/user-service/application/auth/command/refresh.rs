@@ -1,25 +1,31 @@
 use crate::{
-    application::auth::{AuthContext, AuthResult},
-    domain::errors::Result,
-    interface::handler::CommandHandler,
+    application::auth::AuthResult,
+    domain::{errors::Result, user::UserService},
+    interface::{
+        handler::CommandHandler, jwt_manager::JwtManager, repo::session::SessionRepo,
+        tx_manager::TxManager,
+    },
 };
 use std::sync::Arc;
 
 pub struct RefreshHandler {
-    pub ctx: Arc<AuthContext>,
+    pub tx: Arc<dyn TxManager>,
+    pub user_service: Arc<UserService>,
+    pub jwt: Arc<dyn JwtManager>,
+    pub session_repo: Arc<dyn SessionRepo>,
 }
 
 impl CommandHandler<&str> for RefreshHandler {
     type Output = AuthResult;
     async fn handle(&self, token: &str) -> Result<AuthResult> {
-        let identity = self.ctx.jwt.refresh(token)?;
-        let tx = self.ctx.tx.begin().await?;
-        self.ctx.require_active(&*tx, identity.user_id).await?;
-        let (tokens, session) = self.ctx.jwt.issue(identity)?;
-        tx.sessions()
-            .rotate(session, self.ctx.jwt.fingerprint(token))
+        let identity = self.jwt.refresh(token)?;
+        self.tx.begin().await?;
+        self.user_service.require_active(identity.user_id).await?;
+        let (tokens, session) = self.jwt.issue(identity)?;
+        self.session_repo
+            .rotate(session, self.jwt.fingerprint(token))
             .await?;
-        tx.commit().await?;
+        self.tx.commit().await?;
         Ok(tokens)
     }
 }

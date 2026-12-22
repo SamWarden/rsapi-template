@@ -3,11 +3,13 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, header},
 };
+use froodi::async_impl::Container;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use user_service::presentation::api;
 
 pub struct Client {
-    pub(super) router: Router,
+    router: Router,
 }
 
 pub struct Reply {
@@ -47,6 +49,12 @@ pub fn registration(username: &str) -> Value {
 }
 
 impl Client {
+    pub fn new(container: Container) -> Self {
+        Self {
+            router: api::router(container),
+        }
+    }
+
     pub async fn send(&self, method: &str, path: &str, cookie: &str, body: Value) -> Reply {
         let uri = if path.starts_with("/auth")
             || path.starts_with("/users")

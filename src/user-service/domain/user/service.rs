@@ -1,6 +1,7 @@
 use super::{Status, User};
 use crate::domain::errors::{Error, Result};
 use crate::interface::repo::user::UserRepo;
+use std::sync::Arc;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -18,11 +19,11 @@ pub struct ProfileUpdate {
     pub last_name: Option<String>,
 }
 
-pub struct UserService<'a> {
-    pub user_repo: &'a dyn UserRepo,
+pub struct UserService {
+    pub user_repo: Arc<dyn UserRepo>,
 }
 
-impl UserService<'_> {
+impl UserService {
     pub fn email(raw: &str) -> Result<String> {
         let email = raw.trim();
         let options = email_address::Options::default()
@@ -74,6 +75,14 @@ impl UserService<'_> {
             user.status = status;
             user.updated_at = OffsetDateTime::now_utc();
             self.user_repo.save(&user).await?;
+        }
+        Ok(())
+    }
+
+    // Lock the user until session creation or rotation completes.
+    pub async fn require_active(&self, user_id: Uuid) -> Result<()> {
+        if self.user_repo.acquire(user_id).await?.status != Status::Active {
+            return Err(Error::Forbidden);
         }
         Ok(())
     }

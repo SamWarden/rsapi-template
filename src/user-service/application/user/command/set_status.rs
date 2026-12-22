@@ -1,9 +1,13 @@
-use crate::application::user::UserContext;
-use crate::domain::{
-    errors::{Error, Result},
-    user::{Status, UserService},
+use crate::{
+    domain::{
+        errors::{Error, Result},
+        user::{Status, UserService},
+    },
+    interface::{
+        handler::CommandHandler, identity_provider::IdentityProvider, repo::session::SessionRepo,
+        tx_manager::TxManager,
+    },
 };
-use crate::interface::handler::CommandHandler;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -13,28 +17,27 @@ pub struct SetStatus {
 }
 
 pub struct SetStatusHandler {
-    pub ctx: Arc<UserContext>,
+    pub tx: Arc<dyn TxManager>,
+    pub identity_provider: Arc<dyn IdentityProvider>,
+    pub user_service: Arc<UserService>,
+    pub session_repo: Arc<dyn SessionRepo>,
 }
 
 impl CommandHandler<(&str, SetStatus)> for SetStatusHandler {
     type Output = ();
     async fn handle(&self, (token, command): (&str, SetStatus)) -> Result<()> {
         let SetStatus { user_id, status } = command;
-        let actor = self.ctx.identity.current(token).await?;
+        let actor = self.identity_provider.current(token).await?;
         actor.require_admin()?;
         if actor.identity.user_id == user_id && status == Status::Inactive {
             return Err(Error::Forbidden);
         }
-        let tx = self.ctx.tx.begin().await?;
-        UserService {
-            user_repo: tx.users().as_ref(),
-        }
-        .set_status(user_id, status)
-        .await?;
+        self.tx.begin().await?;
+        self.user_service.set_status(user_id, status).await?;
         if status == Status::Inactive {
-            tx.sessions().revoke_all(user_id).await?;
+            self.session_repo.revoke_all(user_id).await?;
         }
-        tx.commit().await?;
+        self.tx.commit().await?;
         tracing::info!(%user_id, actor = %actor.identity.user_id, active = status == Status::Active, "Status changed");
         Ok(())
     }

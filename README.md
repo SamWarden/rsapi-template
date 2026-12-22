@@ -165,7 +165,8 @@ just openapi-check
 ```
 
 `just test` starts a disposable `postgres:18-alpine` container on a random loopback
-port. To reuse a dedicated test server, set `TEST_DATABASE_URL` to a maintenance
+port with the database files on tmpfs. To reuse a dedicated test server, set
+`TEST_DATABASE_URL` to a maintenance
 database such as `postgres` with a role that can create databases, and run
 `cargo test --workspace --locked`. The suite migrates a fresh template once,
 closes its pool, clones a database per case with `CREATE DATABASE ... TEMPLATE`
@@ -174,8 +175,18 @@ with the same Froodi providers as the server.
 
 The source root is `src/user-service`. Start with `presentation/api` for HTTP
 routing, cookies, error mapping and OpenAPI. Each use case lives in a feature's
-`application/*/command` or `application/*/query` module. Commands obtain
-transaction-scoped repositories from `TxManager`. Queries use shared readers.
+`application/*/command` or `application/*/query` module. Froodi injects each
+handler's dependencies directly. The database pool, JWT manager and password
+hasher live for the lifetime of the application.
+
+Each request gets its own `DbSession`. The transaction manager, repositories
+and readers share that session. Call `tx.begin().await?` before writing and
+`tx.commit().await?` after all operations succeed. Repositories require an
+active transaction. Readers use the transaction when present and the pool
+otherwise. Use `tx.rollback().await?` to discard changes explicitly. SeaORM
+rolls back any unfinished transaction when the request session is dropped,
+including on errors and cancellation.
+
 The `interface` module defines traits for handlers, authentication and transactions.
 Repository traits live in `interface/repo` and reader traits in `interface/reader`.
 Business rules live in `domain`, adapters in `infra` and dependency registrations

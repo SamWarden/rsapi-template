@@ -1,9 +1,12 @@
-use crate::application::user::UserContext;
-use crate::domain::{
-    errors::Result,
-    user::{ProfileUpdate, User, UserService},
+use crate::{
+    domain::{
+        errors::Result,
+        user::{ProfileUpdate, User, UserService},
+    },
+    interface::{
+        handler::CommandHandler, identity_provider::IdentityProvider, tx_manager::TxManager,
+    },
 };
-use crate::interface::handler::CommandHandler;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -13,25 +16,22 @@ pub struct UpdateUser {
 }
 
 pub struct UpdateUserHandler {
-    pub ctx: Arc<UserContext>,
+    pub tx: Arc<dyn TxManager>,
+    pub identity_provider: Arc<dyn IdentityProvider>,
+    pub user_service: Arc<UserService>,
 }
 
 impl CommandHandler<(&str, UpdateUser)> for UpdateUserHandler {
     type Output = User;
     async fn handle(&self, (token, command): (&str, UpdateUser)) -> Result<User> {
         let id = self
-            .ctx
-            .identity
+            .identity_provider
             .current(token)
             .await?
             .user_id(command.target)?;
-        let tx = self.ctx.tx.begin().await?;
-        let user = UserService {
-            user_repo: tx.users().as_ref(),
-        }
-        .update(id, command.profile)
-        .await?;
-        tx.commit().await?;
+        self.tx.begin().await?;
+        let user = self.user_service.update(id, command.profile).await?;
+        self.tx.commit().await?;
         tracing::info!(%id, "Profile updated");
         Ok(user)
     }

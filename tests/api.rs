@@ -1,7 +1,14 @@
 mod common;
 use common::{Client, Fixture, registration};
+use froodi::async_impl::Container;
 use libtest_mimic::Arguments;
+use sea_orm::{ConnectionTrait, DatabaseConnection};
 use serde_json::{Value, json};
+use user_service::{
+    domain::{admin::AdminService, errors::Error, user::NewUser},
+    infra::db::{SeaOrmUserReader, Users, tx_manager::SeaOrmTxManager},
+    interface::{reader::user::UserReader, repo::user::UserRepo, tx_manager::TxManager},
+};
 use uuid::Uuid;
 
 fn main() {
@@ -21,6 +28,9 @@ fn main() {
             fixture.case("admin_user_lifecycle", admin_user_lifecycle),
             fixture.case("filtered_lists", filtered_lists),
             fixture.case("health_and_contract", health_and_contract),
+            fixture.container_case("request_transactions", request_transactions),
+            fixture.container_case("failed_admin_insert", failed_admin_insert),
+            fixture.container_case("cancelled_transaction", cancelled_transaction),
         ]
     };
     let result = libtest_mimic::run(&args, cases);
@@ -415,4 +425,114 @@ async fn health_and_contract(c: Client) {
         }
     }
     validate(&spec, &spec);
+}
+
+fn new_admin() -> NewUser {
+    NewUser {
+        email: "admin@example.org".into(),
+        username: "admin".into(),
+        first_name: "Ada".into(),
+        last_name: None,
+        password_hash: "test-hash".into(),
+    }
+}
+
+async fn request_transactions(app: Container) {
+    let first = app.clone().enter_build().unwrap();
+    let second = app.enter_build().unwrap();
+    let tx = first.get::<SeaOrmTxManager>().await.unwrap();
+    let other_tx = second.get::<SeaOrmTxManager>().await.unwrap();
+    let admins = first.get::<AdminService>().await.unwrap();
+    let reader = first.get::<SeaOrmUserReader>().await.unwrap();
+    let other = second.get::<SeaOrmUserReader>().await.unwrap();
+
+    assert!(tx.commit().await.is_err());
+    assert!(tx.rollback().await.is_err());
+    assert!(!reader.initialized().await.unwrap());
+
+    tx.begin().await.unwrap();
+    assert!(tx.begin().await.is_err());
+    other_tx.begin().await.unwrap();
+    let user = admins.initialize(new_admin()).await.unwrap();
+    assert!(reader.initialized().await.unwrap());
+    assert_eq!(reader.get(user.id).await.unwrap().username, "admin");
+    assert!(!other.initialized().await.unwrap());
+    assert!(matches!(other.get(user.id).await, Err(Error::UserNotFound)));
+
+    tx.rollback().await.unwrap();
+    assert!(!reader.initialized().await.unwrap());
+    assert!(matches!(
+        reader.get(user.id).await,
+        Err(Error::UserNotFound)
+    ));
+    other_tx.commit().await.unwrap();
+
+    tx.begin().await.unwrap();
+    let user = admins.initialize(new_admin()).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(other.initialized().await.unwrap());
+    assert_eq!(other.get(user.id).await.unwrap().username, "admin");
+
+    // A write outside a transaction must never fall back to the pool.
+    let mut changed = user;
+    changed.first_name = "Changed".into();
+    let users = first.get::<Users>().await.unwrap();
+    assert!(users.save(&changed).await.is_err());
+    assert_eq!(other.get(changed.id).await.unwrap().first_name, "Ada");
+    first.close().await;
+    second.close().await;
+}
+
+async fn cancelled_transaction(app: Container) {
+    let request = app.clone().enter_build().unwrap();
+    let (inserted, wait_for_insert) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let tx = request.get::<SeaOrmTxManager>().await.unwrap();
+        let admins = request.get::<AdminService>().await.unwrap();
+        tx.begin().await.unwrap();
+        let user = admins.initialize(new_admin()).await.unwrap();
+        inserted.send(user.id).unwrap();
+        std::future::pending::<()>().await;
+    });
+    let id = wait_for_insert.await.unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+
+    // Retrying the same registration also proves that the table lock was released.
+    let next = app.enter_build().unwrap();
+    let tx = next.get::<SeaOrmTxManager>().await.unwrap();
+    let admins = next.get::<AdminService>().await.unwrap();
+    let reader = next.get::<SeaOrmUserReader>().await.unwrap();
+    tx.begin().await.unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        admins.initialize(new_admin()),
+    )
+    .await
+    .expect("cancelled request retained the admin lock")
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(matches!(reader.get(id).await, Err(Error::UserNotFound)));
+    next.close().await;
+}
+
+async fn failed_admin_insert(app: Container) {
+    let db = app.get::<DatabaseConnection>().await.unwrap();
+    let client = Client::new(app);
+    // Fail the second insert after the user has already been created.
+    db.execute_unprepared("ALTER TABLE admins ADD CONSTRAINT reject_admin CHECK (false)")
+        .await
+        .unwrap();
+    client
+        .post("/admins/initialize", "", registration("admin"))
+        .await
+        .expect(500);
+
+    db.execute_unprepared("ALTER TABLE admins DROP CONSTRAINT reject_admin")
+        .await
+        .unwrap();
+    client
+        .post("/admins/initialize", "", registration("admin"))
+        .await
+        .expect(201);
 }

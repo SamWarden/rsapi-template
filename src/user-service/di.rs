@@ -6,54 +6,136 @@ use sea_orm::DatabaseConnection;
 #[fragment(pub infrastructure(database, http, jwt))]
 registry! {
     use std::sync::Arc;
-    use froodi::{DefaultScope::App, Inject, boxed, instance};
+    use froodi::{DefaultScope::{App, Request}, Inject, instance};
     use tokio::sync::Semaphore;
     use crate::{
-        application::{auth::AuthContext, user::UserContext},
+        domain::{admin::AdminService, user::UserService},
         infra::{
-            db::tx_manager::SeaOrmTxManager,
+            db::{Admins, DbSession, SeaOrmUserReader, Sessions, Users, tx_manager::SeaOrmTxManager},
             identity_provider::JwtIdentityProvider,
+            jwt_manager::HmacJwtManager,
             passwords::ArgonPasswords,
-        },
-        interface::{
-            identity_provider::IdentityProvider,
-            jwt_manager::JwtManager,
-            password_hasher::PasswordHasher,
-            tx_manager::TxManager,
         },
     };
     scope(App) [
         provide(instance(http)),
         provide(instance(database)),
-        provide(|Inject(pool)| async move { Ok(boxed!(SeaOrmTxManager { pool }; TxManager)) }),
-        provide(move || Ok(boxed!(jwt.clone(); JwtManager))),
-        provide(|| Ok(boxed!(ArgonPasswords { semaphore: Arc::new(Semaphore::new(4)) }; PasswordHasher))),
-        provide(|Inject(jwt), Inject(tx)| async move { Ok(boxed!(JwtIdentityProvider {jwt,tx}; IdentityProvider)) }),
-        provide(|Inject(tx), Inject(jwt), Inject(passwords)| async move { Ok(AuthContext {tx,jwt,passwords}) }),
-        provide(|Inject(tx), Inject(identity)| async move { Ok(UserContext {tx,identity}) }),
+        provide(instance(jwt)),
+        provide(|| Ok(ArgonPasswords { semaphore: Arc::new(Semaphore::new(4)) })),
+    ],
+    scope(Request) [
+        provide(|Inject(pool)| async move { Ok(DbSession::new(pool)) }),
+        provide(|Inject(session)| async move { Ok(SeaOrmTxManager { session }) }),
+        provide(|Inject(session)| async move { Ok(Users { session }) }),
+        provide(|Inject(session)| async move { Ok(Admins { session }) }),
+        provide(|Inject(session)| async move { Ok(Sessions { session }) }),
+        provide(|Inject(session)| async move { Ok(SeaOrmUserReader { session }) }),
+        provide(|Inject(jwt): Inject<HmacJwtManager>, Inject(user_reader): Inject<SeaOrmUserReader>| async move {
+            Ok(JwtIdentityProvider { jwt, user_reader })
+        }),
+        provide(|Inject(user_repo): Inject<Users>| async move {
+            Ok(UserService { user_repo })
+        }),
+        provide(|Inject(user_service), Inject(admin_repo): Inject<Admins>| async move {
+            Ok(AdminService { user_service, admin_repo })
+        }),
     ],
 }
 
 #[fragment(pub handlers)]
 registry! {
-    use froodi::{DefaultScope::Request,Inject};
-    use crate::application::{
-        admin::{command::initialize::InitializeHandler,query::initialized::InitializedHandler},
-        auth::command::{login::LoginHandler,logout::LogoutHandler,refresh::RefreshHandler},
-        user::{command::{create_user::CreateUserHandler,update_user::UpdateUserHandler,set_status::SetStatusHandler},
-               query::{get_user::GetUserHandler,get_users::ListUsersHandler}},
+    use froodi::{DefaultScope::Request, Inject};
+    use crate::{
+        application::{
+            admin::{command::initialize::InitializeHandler, query::initialized::InitializedHandler},
+            auth::command::{login::LoginHandler, logout::LogoutHandler, refresh::RefreshHandler},
+            user::{
+                command::{create_user::CreateUserHandler, update_user::UpdateUserHandler, set_status::SetStatusHandler},
+                query::{get_user::GetUserHandler, get_users::ListUsersHandler},
+            },
+        },
+        domain::{admin::AdminService, user::UserService},
+        infra::{
+            db::{SeaOrmUserReader, Sessions, tx_manager::SeaOrmTxManager},
+            identity_provider::JwtIdentityProvider,
+            jwt_manager::HmacJwtManager,
+            passwords::ArgonPasswords,
+        },
     };
     scope(Request) [
-        provide(|Inject(ctx)| async move { Ok(CreateUserHandler {ctx}) }),
-        provide(|Inject(ctx)| async move { Ok(LoginHandler {ctx}) }),
-        provide(|Inject(ctx)| async move { Ok(RefreshHandler {ctx}) }),
-        provide(|Inject(ctx)| async move { Ok(LogoutHandler {ctx}) }),
-        provide(|Inject(ctx)| async move { Ok(InitializeHandler {ctx}) }),
-        provide(|Inject(tx)| async move { Ok(InitializedHandler {tx}) }),
-        provide(|Inject(ctx)| async move { Ok(GetUserHandler {ctx}) }),
-        provide(|Inject(ctx)| async move { Ok(ListUsersHandler {ctx}) }),
-        provide(|Inject(ctx)| async move { Ok(UpdateUserHandler {ctx}) }),
-        provide(|Inject(ctx)| async move { Ok(SetStatusHandler {ctx}) }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(admin_service): Inject<AdminService>,
+            Inject(password_hasher): Inject<ArgonPasswords>,
+        | async move {
+            Ok(InitializeHandler { tx, admin_service, password_hasher })
+        }),
+        provide(|
+            Inject(user_reader): Inject<SeaOrmUserReader>,
+        | async move {
+            Ok(InitializedHandler { user_reader })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(user_reader): Inject<SeaOrmUserReader>,
+            Inject(password_hasher): Inject<ArgonPasswords>,
+            Inject(user_service): Inject<UserService>,
+            Inject(jwt): Inject<HmacJwtManager>,
+            Inject(session_repo): Inject<Sessions>,
+        | async move {
+            Ok(LoginHandler { tx, user_reader, password_hasher, user_service, jwt, session_repo })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(jwt): Inject<HmacJwtManager>,
+            Inject(session_repo): Inject<Sessions>,
+        | async move {
+            Ok(LogoutHandler { tx, jwt, session_repo })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(user_service): Inject<UserService>,
+            Inject(jwt): Inject<HmacJwtManager>,
+            Inject(session_repo): Inject<Sessions>,
+        | async move {
+            Ok(RefreshHandler { tx, user_service, jwt, session_repo })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(user_service): Inject<UserService>,
+            Inject(password_hasher): Inject<ArgonPasswords>,
+            Inject(jwt): Inject<HmacJwtManager>,
+            Inject(session_repo): Inject<Sessions>,
+        | async move {
+            Ok(CreateUserHandler { tx, user_service, password_hasher, jwt, session_repo })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(user_service): Inject<UserService>,
+        | async move {
+            Ok(UpdateUserHandler { tx, identity_provider, user_service })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(user_service): Inject<UserService>,
+            Inject(session_repo): Inject<Sessions>,
+        | async move {
+            Ok(SetStatusHandler { tx, identity_provider, user_service, session_repo })
+        }),
+        provide(|
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(user_reader): Inject<SeaOrmUserReader>,
+        | async move {
+            Ok(GetUserHandler { identity_provider, user_reader })
+        }),
+        provide(|
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(user_reader): Inject<SeaOrmUserReader>,
+        | async move {
+            Ok(ListUsersHandler { identity_provider, user_reader })
+        }),
     ],
 }
 

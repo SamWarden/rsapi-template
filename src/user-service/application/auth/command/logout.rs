@@ -1,10 +1,16 @@
 use crate::{
-    application::auth::AuthContext, domain::errors::Result, interface::handler::CommandHandler,
+    domain::errors::Result,
+    interface::{
+        handler::CommandHandler, jwt_manager::JwtManager, repo::session::SessionRepo,
+        tx_manager::TxManager,
+    },
 };
 use std::sync::Arc;
 
 pub struct LogoutHandler {
-    pub ctx: Arc<AuthContext>,
+    pub tx: Arc<dyn TxManager>,
+    pub jwt: Arc<dyn JwtManager>,
+    pub session_repo: Arc<dyn SessionRepo>,
 }
 
 impl CommandHandler<&str> for LogoutHandler {
@@ -13,12 +19,12 @@ impl CommandHandler<&str> for LogoutHandler {
         if token.is_empty() {
             return Ok(());
         }
-        let identity = self.ctx.jwt.access(token)?;
-        let tx = self.ctx.tx.begin().await?;
-        tx.sessions()
+        let identity = self.jwt.access(token)?;
+        self.tx.begin().await?;
+        self.session_repo
             .revoke(identity.session_id, identity.user_id)
             .await?;
-        tx.commit().await?;
+        self.tx.commit().await?;
         tracing::info!(user_id = %identity.user_id, "Signed out");
         Ok(())
     }

@@ -1,5 +1,6 @@
 use super::Client;
 use envconfig::Envconfig;
+use froodi::async_impl::Container;
 use libtest_mimic::Trial;
 use migration::{Migrator, MigratorTrait};
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection};
@@ -60,6 +61,14 @@ impl Fixture {
         F: FnOnce(Client) -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
+        self.container_case(name, move |container| test(Client::new(container)))
+    }
+
+    pub fn container_case<F, Fut>(self: &Arc<Self>, name: &str, test: F) -> Trial
+    where
+        F: FnOnce(Container) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
         let fixture = self.clone();
         let runtime = Handle::current();
         Trial::test(name, move || {
@@ -76,11 +85,8 @@ impl Fixture {
                 let jwt =
                     HmacJwtManager::new(JwtConfig::init_from_hashmap(&vars).unwrap()).unwrap();
                 let container = di::init(db.clone(), http, jwt).await.unwrap();
-                let client = Client {
-                    router: api::router(container.clone()),
-                };
                 // Await the test task before propagating a panic so cleanup still runs.
-                let result = tokio::spawn(test(client)).await;
+                let result = tokio::spawn(test(container.clone())).await;
                 container.close().await;
                 db.close().await.unwrap();
                 fixture.drop_db(&name).await;

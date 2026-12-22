@@ -1,3 +1,4 @@
+use super::session::DbSession;
 use super::users::{self, Column, Entity};
 use crate::{
     application::{
@@ -15,20 +16,22 @@ use crate::{
 };
 use async_trait::async_trait;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, raw_sql, sea_query::Expr,
+    ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, raw_sql, sea_query::Expr,
 };
+use std::sync::Arc;
 use uuid::Uuid;
 
-pub struct SeaOrmUserReader<'a> {
-    pub connection: &'a DatabaseConnection,
+pub struct SeaOrmUserReader {
+    pub session: Arc<DbSession>,
 }
 
 #[async_trait]
-impl UserReader for SeaOrmUserReader<'_> {
+impl UserReader for SeaOrmUserReader {
     async fn credentials(&self, email: &str) -> Result<(Uuid, String)> {
-        let row = self
-            .connection
+        let read = self.session.read().await;
+        let connection = read.executor();
+        let row = connection
             .query_one_raw(raw_sql!(
                 Postgres,
                 "SELECT id, password_hash FROM users WHERE lower(email) = lower({email})"
@@ -39,16 +42,18 @@ impl UserReader for SeaOrmUserReader<'_> {
     }
 
     async fn initialized(&self) -> Result<bool> {
-        Ok(self
-            .connection
+        let read = self.session.read().await;
+        let connection = read.executor();
+        Ok(connection
             .query_one_raw(raw_sql!(Postgres, "SELECT 1 FROM admins LIMIT 1"))
             .await?
             .is_some())
     }
 
     async fn authenticate(&self, identity: Identity) -> Result<bool> {
-        let row = self
-            .connection
+        let read = self.session.read().await;
+        let connection = read.executor();
+        let row = connection
             .query_one_raw(raw_sql!(
                 Postgres,
                 "SELECT EXISTS(SELECT 1 FROM admins a WHERE a.user_id = u.id) AS is_admin
@@ -62,8 +67,10 @@ impl UserReader for SeaOrmUserReader<'_> {
     }
 
     async fn get(&self, id: Uuid) -> Result<User> {
+        let read = self.session.read().await;
+        let connection = read.executor();
         Entity::find_by_id(id)
-            .one(self.connection)
+            .one(&connection)
             .await?
             .map(Into::into)
             .ok_or(Error::UserNotFound)
@@ -76,6 +83,8 @@ impl UserReader for SeaOrmUserReader<'_> {
             filters: f,
         }: ListUsers,
     ) -> Result<Page> {
+        let read = self.session.read().await;
+        let connection = read.executor();
         let mut query = Entity::find();
         if admins_only {
             query = query.filter(Expr::cust("users.id IN (SELECT user_id FROM admins)"));
@@ -86,7 +95,7 @@ impl UserReader for SeaOrmUserReader<'_> {
         if !f.status.is_empty() {
             query = query.filter(Column::Status.is_in(f.status.into_iter().map(users::status)));
         }
-        let total = query.clone().count(self.connection).await?;
+        let total = query.clone().count(&connection).await?;
         let column = match f.sort_by {
             SortBy::Id => Column::Id,
             SortBy::Email => Column::Email,
@@ -107,7 +116,7 @@ impl UserReader for SeaOrmUserReader<'_> {
         let data = query
             .limit(f.limit)
             .offset(f.offset)
-            .all(self.connection)
+            .all(&connection)
             .await?
             .into_iter()
             .map(User::from)

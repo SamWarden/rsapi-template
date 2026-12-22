@@ -24,7 +24,8 @@ test:
     set -euo pipefail
     if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
         password=$(openssl rand -hex 24)
-        id=$(docker run --rm -d -e POSTGRES_PASSWORD="$password" -p 127.0.0.1::5432 postgres:18-alpine)
+        id=$(docker run --rm -d --tmpfs /var/lib/postgresql \
+            -e POSTGRES_PASSWORD="$password" -p 127.0.0.1::5432 postgres:18-alpine)
         trap 'docker stop "$id" >/dev/null' EXIT
         for attempt in {1..60}; do
             if docker exec "$id" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi

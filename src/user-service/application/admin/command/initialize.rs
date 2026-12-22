@@ -1,8 +1,7 @@
-use crate::application::user::dto::Registration;
 use crate::{
-    application::auth::AuthContext,
+    application::{auth::prepare_registration, user::dto::Registration},
     domain::{admin::AdminService, errors::Result},
-    interface::handler::CommandHandler,
+    interface::{handler::CommandHandler, password_hasher::PasswordHasher, tx_manager::TxManager},
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -15,21 +14,18 @@ pub struct InitializedAdmin {
 }
 
 pub struct InitializeHandler {
-    pub ctx: Arc<AuthContext>,
+    pub tx: Arc<dyn TxManager>,
+    pub admin_service: Arc<AdminService>,
+    pub password_hasher: Arc<dyn PasswordHasher>,
 }
 
 impl CommandHandler<Registration> for InitializeHandler {
     type Output = InitializedAdmin;
     async fn handle(&self, input: Registration) -> Result<InitializedAdmin> {
-        let input = self.ctx.prepare_registration(input).await?;
-        let tx = self.ctx.tx.begin().await?;
-        let user = AdminService {
-            user_repo: tx.users().as_ref(),
-            admin_repo: tx.admins().as_ref(),
-        }
-        .initialize(input)
-        .await?;
-        tx.commit().await?;
+        let input = prepare_registration(input, self.password_hasher.as_ref()).await?;
+        self.tx.begin().await?;
+        let user = self.admin_service.initialize(input).await?;
+        self.tx.commit().await?;
         tracing::info!(user_id = %user.id, "Administrator initialized");
         Ok(InitializedAdmin { user_id: user.id })
     }
