@@ -20,7 +20,7 @@ pub struct Admins {
 
 #[async_trait]
 impl AdminRepo for Admins {
-    async fn initialized_for_update(&self) -> Result<bool> {
+    async fn any_exists_for_update(&self) -> Result<bool> {
         // Serialize initializers even when there is no administrator row to lock.
         lock_transaction(self.db.as_ref(), ADMIN_INIT_LOCK).await?;
         Ok(Entity::find().exists(self.db.as_ref()).await?)

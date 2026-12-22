@@ -29,6 +29,10 @@ fn main() {
             fixture.case("registration_validation", registration_validation),
             fixture.case("unique_profiles", unique_profiles),
             fixture.case("initialize_once", initialize_once),
+            fixture.container_case(
+                "existing_admin_blocks_creation",
+                existing_admin_blocks_creation,
+            ),
             fixture.case("initialization_conflict", initialization_conflict),
             fixture.case("rotation_and_logout", rotation_and_logout),
             fixture.container_case("expired_session", expired_session),
@@ -208,7 +212,10 @@ async fn initialize_once(c: Client) {
         c.post("/admins/initialize", "", registration("other"))
     );
     let (created, conflict) = if a.status == 201 { (a, b) } else { (b, a) };
-    conflict.expect(409);
+    assert_eq!(
+        conflict.expect(409).body["code"],
+        "ADMIN_ALREADY_INITIALIZED"
+    );
     assert_eq!(created.status, 201);
     assert!(created.cookies.is_empty());
     assert_eq!(created.body.as_object().unwrap().len(), 1);
@@ -217,6 +224,32 @@ async fn initialize_once(c: Client) {
         c.get("/admins/initialized", "").await.expect(200).body,
         json!({"initialized":true})
     );
+}
+
+async fn existing_admin_blocks_creation(app: Container) {
+    let request = app.enter_build().unwrap();
+    let tx = request.get::<SeaOrmTxManager>().await.unwrap();
+    let admins = request.get::<AdminService>().await.unwrap();
+    let users = request.get::<Users>().await.unwrap();
+
+    tx.begin().await.unwrap();
+    admins.initialize(new_admin()).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let candidate = NewUser {
+        username: "second".into(),
+        email: "second@example.org".into(),
+        ..new_admin()
+    };
+    tx.begin().await.unwrap();
+    assert!(matches!(
+        admins.initialize(candidate).await,
+        Err(Error::Initialized)
+    ));
+    // Check before rollback so it cannot hide an unintended user insert.
+    assert!(!users.username_exists("second").await.unwrap());
+    tx.rollback().await.unwrap();
+    request.close().await;
 }
 
 async fn initialization_conflict(c: Client) {

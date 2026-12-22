@@ -12,7 +12,7 @@ pub struct AdminService {
 
 impl AdminService {
     pub async fn initialize(&self, input: NewUser) -> Result<User> {
-        if self.admin_repo.initialized_for_update().await? {
+        if self.admin_repo.any_exists_for_update().await? {
             return Err(Error::Initialized);
         }
         let user = self.user_service.create(input).await?;
