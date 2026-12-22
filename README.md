@@ -132,7 +132,8 @@ Errors have the shape `{"code":"INVALID_USERNAME","message":"..."}`.
 | `POST /admins/initialize` | One-time setup | 201, user ID |
 | `GET /users/me`, `PUT /users/me` | Signed in | Read or update your profile |
 | `GET /admins`, `GET /users` | Admin | Filtered page of profiles |
-| `GET /users/{id}`, `PUT /users/{id}` | Admin | Read or update one profile |
+| `GET /users/{id}` | Admin | Read one profile |
+| `PUT /users/{id}` | Profile owner or admin | Update one profile |
 | `POST /users/{id}/deactivate` | Admin | 204, disable login and revoke all sessions |
 | `POST /users/{id}/activate` | Admin | 204, allow login again |
 

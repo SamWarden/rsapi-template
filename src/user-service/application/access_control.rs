@@ -6,21 +6,20 @@ use crate::{
 
 pub(super) async fn require_active_user(
     gateway: &dyn UserGateway,
-    identity: Option<Identity>,
-) -> Result<(Identity, UserAccess)> {
-    let identity = identity.ok_or(Error::Unauthorized)?;
-    let access = gateway
+    identity: Identity,
+) -> Result<UserAccess> {
+    gateway
         .get_access(identity)
         .await?
-        .ok_or(Error::Unauthorized)?;
-    Ok((identity, access))
+        .ok_or(Error::Unauthorized)
 }
 
 pub(super) async fn require_admin(
     gateway: &dyn UserGateway,
     identity: Option<Identity>,
 ) -> Result<Identity> {
-    let (identity, access) = require_active_user(gateway, identity).await?;
+    let identity = identity.ok_or(Error::Unauthorized)?;
+    let access = require_active_user(gateway, identity).await?;
     if !access.is_admin {
         return Err(Error::Forbidden);
     }

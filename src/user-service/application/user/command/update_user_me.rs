@@ -1,8 +1,7 @@
-use super::update_user::update_profile;
 use crate::{
     application::user::access_control::UserAccessControl,
     domain::{
-        errors::Result,
+        errors::{Error, Result},
         user::{ProfileUpdate, User, UserService},
     },
     interface::{
@@ -22,11 +21,18 @@ impl CommandHandler<ProfileUpdate> for UpdateUserMeHandler {
     type Output = User;
 
     async fn handle(&self, profile: ProfileUpdate) -> Result<User> {
-        let identity = self.identity_provider.get_identity()?;
-        let user_id = self
-            .access_control
-            .ensure_can_change_user(identity, None)
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+        self.access_control
+            .ensure_can_change_user(identity, identity.user_id)
             .await?;
-        update_profile(self.tx.as_ref(), &self.user_service, user_id, profile).await
+
+        self.tx.begin().await?;
+        let user = self.user_service.update(identity.user_id, profile).await?;
+        self.tx.commit().await?;
+        tracing::info!(user_id = %user.id, "Profile updated");
+        Ok(user)
     }
 }

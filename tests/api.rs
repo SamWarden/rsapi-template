@@ -361,7 +361,22 @@ async fn access_control(c: Client) {
     for uri in ["/users", "/admins", &path] {
         c.get(uri, user.access()).await.expect(403);
     }
-    c.send("PUT", &path, user.access(), json!({"username":"other"}))
+    let update = json!({"first_name":"Alice"});
+    for uri in ["/users/me", path.as_str()] {
+        c.send("PUT", uri, "", update.clone()).await.expect(401);
+    }
+    let updated = c
+        .send("PUT", &path, user.access(), update.clone())
+        .await
+        .expect(200);
+    assert_eq!(updated.body["id"], user.id());
+    assert_eq!(
+        c.get("/users/me", user.access()).await.expect(200).body["first_name"],
+        "Alice"
+    );
+
+    let other = c.signup("bobby").await;
+    c.send("PUT", &path, other.access(), json!({"first_name":"Bob"}))
         .await
         .expect(403);
     for action in ["activate", "deactivate"] {
@@ -369,6 +384,12 @@ async fn access_control(c: Client) {
             .await
             .expect(403);
     }
+    c.post("/auth/logout", user.access(), Value::Null)
+        .await
+        .expect(204);
+    c.send("PUT", &path, user.access(), update)
+        .await
+        .expect(401);
 }
 
 async fn admin_membership_changes(app: Container) {

@@ -1,7 +1,7 @@
 use crate::{
     application::user::access_control::UserAccessControl,
     domain::{
-        errors::Result,
+        errors::{Error, Result},
         user::{ProfileUpdate, User, UserService},
     },
     interface::{
@@ -27,30 +27,21 @@ impl CommandHandler<UpdateUser> for UpdateUserHandler {
     type Output = User;
 
     async fn handle(&self, command: UpdateUser) -> Result<User> {
-        let identity = self.identity_provider.get_identity()?;
-        let user_id = self
-            .access_control
-            .ensure_can_change_user(identity, Some(command.user_id))
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+        self.access_control
+            .ensure_can_change_user(identity, command.user_id)
             .await?;
-        update_profile(
-            self.tx.as_ref(),
-            &self.user_service,
-            user_id,
-            command.profile,
-        )
-        .await
-    }
-}
 
-pub(super) async fn update_profile(
-    tx: &dyn TxManager,
-    user_service: &UserService,
-    user_id: Uuid,
-    profile: ProfileUpdate,
-) -> Result<User> {
-    tx.begin().await?;
-    let user = user_service.update(user_id, profile).await?;
-    tx.commit().await?;
-    tracing::info!(%user_id, "Profile updated");
-    Ok(user)
+        self.tx.begin().await?;
+        let user = self
+            .user_service
+            .update(command.user_id, command.profile)
+            .await?;
+        self.tx.commit().await?;
+        tracing::info!(user_id = %user.id, "Profile updated");
+        Ok(user)
+    }
 }

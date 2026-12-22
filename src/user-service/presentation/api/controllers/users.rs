@@ -77,7 +77,7 @@ pub async fn user(
     handler.handle(GetUser { user_id: id }).await.map(Json)
 }
 
-/// Update a user profile (admin only).
+/// Update your own profile or, as an administrator, any profile.
 #[utoipa::path(put,path="/users/{id}",tag="users",params(("id"=Uuid,Path,description="User ID")),request_body=ProfileUpdateRequest,security(("access_token"=[])),
     responses((status=200,body=User),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError),(status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn update_user(

@@ -28,22 +28,17 @@ impl UserAccessControl {
     }
 
     pub async fn ensure_can_read_own_profile(&self, identity: Option<Identity>) -> Result<Uuid> {
-        let (actor, _) = require_active_user(self.user_gateway.as_ref(), identity).await?;
-        Ok(actor.user_id)
+        let identity = identity.ok_or(Error::Unauthorized)?;
+        require_active_user(self.user_gateway.as_ref(), identity).await?;
+        Ok(identity.user_id)
     }
 
-    pub async fn ensure_can_change_user(
-        &self,
-        identity: Option<Identity>,
-        target: Option<Uuid>,
-    ) -> Result<Uuid> {
-        let (actor, access) = require_active_user(self.user_gateway.as_ref(), identity).await?;
-        // Explicit IDs are admin-only, even when the caller supplied their own ID.
-        match target {
-            None => Ok(actor.user_id),
-            Some(id) if access.is_admin => Ok(id),
-            Some(_) => Err(Error::Forbidden),
+    pub async fn ensure_can_change_user(&self, identity: Identity, user_id: Uuid) -> Result<()> {
+        let access = require_active_user(self.user_gateway.as_ref(), identity).await?;
+        if access.is_admin || identity.user_id == user_id {
+            return Ok(());
         }
+        Err(Error::Forbidden)
     }
 
     pub async fn ensure_can_change_user_status(

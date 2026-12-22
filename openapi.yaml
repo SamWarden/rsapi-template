@@ -442,7 +442,7 @@ paths:
     put:
       tags:
       - users
-      summary: Update a user profile (admin only).
+      summary: Update your own profile or, as an administrator, any profile.
       operationId: update_user
       parameters:
       - name: id
