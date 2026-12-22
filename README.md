@@ -117,7 +117,8 @@ Errors have the shape `{"code":"INVALID_USERNAME","message":"..."}`.
 | `POST /users/{id}/activate` | Admin | 204, allow login again |
 
 Signup and initialization require `email`, `password`, `username` and `first_name`.
-`last_name` is optional. Email is normalized to lowercase and validated locally.
+`last_name` is optional. Email is validated locally and stored with its original
+capitalization. Sign-in and uniqueness checks ignore case.
 No email is sent. Passwords require at least 10 characters and are stored as
 Argon2id hashes. Usernames are case-sensitive and unique, with at least five
 ASCII letters, digits or underscores. The domain service checks availability,

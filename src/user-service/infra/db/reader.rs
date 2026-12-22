@@ -29,7 +29,7 @@ impl UserReader for SeaOrmUserReader<'_> {
             .0
             .query_one_raw(raw_sql!(
                 Postgres,
-                "SELECT id, password_hash FROM users WHERE email = {email}"
+                "SELECT id, password_hash FROM users WHERE lower(email) = lower({email})"
             ))
             .await?
             .ok_or(Error::InvalidCredentials)?;

@@ -1,20 +1,35 @@
-use super::{NewUser, ProfileUpdate, Status, User, UserRepo};
+use super::{Status, User, UserRepo};
 use crate::domain::errors::{Error, Result};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+pub struct NewUser {
+    pub email: String,
+    pub username: String,
+    pub first_name: String,
+    pub last_name: Option<String>,
+    pub password_hash: String,
+}
+
+pub struct ProfileUpdate {
+    pub username: Option<String>,
+    pub first_name: Option<String>,
+    /// None keeps the current surname. Some(None) clears it.
+    pub last_name: Option<Option<String>>,
+}
 
 pub struct UserService<'a>(pub &'a dyn UserRepo);
 
 impl UserService<'_> {
     pub fn email(raw: &str) -> Result<String> {
-        let email = raw.trim().to_ascii_lowercase();
+        let email = raw.trim();
         let options = email_address::Options::default()
             .without_display_text()
             .with_required_tld()
             .without_domain_literal();
-        email_address::EmailAddress::parse_with_options(&email, options)
+        email_address::EmailAddress::parse_with_options(email, options)
             .map_err(|_| Error::InvalidEmail)?;
-        Ok(email)
+        Ok(email.to_owned())
     }
 
     fn name(raw: String) -> Result<String> {

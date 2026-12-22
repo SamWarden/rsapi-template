@@ -2,6 +2,7 @@ use super::{
     auth::access,
     errors::ApiError,
     extractors::{Json as Body, Path, Query},
+    profile_update::ProfileUpdateRequest,
 };
 use crate::application::user::dto::Registration;
 use crate::{
@@ -25,7 +26,7 @@ use crate::{
     },
     domain::{
         errors::Result,
-        user::{ProfileUpdate, Status, User},
+        user::{Status, User},
     },
 };
 use axum::{
@@ -121,15 +122,15 @@ pub async fn me(
 }
 
 /// Update your profile.
-#[utoipa::path(put,path="/users/me",tag="users",request_body=ProfileUpdate,security(("access_token"=[])),
+#[utoipa::path(put,path="/users/me",tag="users",request_body=ProfileUpdateRequest,security(("access_token"=[])),
     responses((status=200,body=User),(status=401,body=ApiError),(status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn update_me(
     InjectTransient(handler): InjectTransient<UpdateUserHandler>,
     jar: CookieJar,
-    Body(input): Body<ProfileUpdate>,
+    Body(input): Body<ProfileUpdateRequest>,
 ) -> Result<Json<User>> {
     handler
-        .handle((access(&jar), UpdateUser(None, input)))
+        .handle((access(&jar), UpdateUser(None, input.into())))
         .await
         .map(Json)
 }
@@ -149,16 +150,16 @@ pub async fn user(
 }
 
 /// Update a user profile (admin only).
-#[utoipa::path(put,path="/users/{id}",tag="users",params(("id"=Uuid,Path,description="User ID")),request_body=ProfileUpdate,security(("access_token"=[])),
+#[utoipa::path(put,path="/users/{id}",tag="users",params(("id"=Uuid,Path,description="User ID")),request_body=ProfileUpdateRequest,security(("access_token"=[])),
     responses((status=200,body=User),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError),(status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn update_user(
     InjectTransient(handler): InjectTransient<UpdateUserHandler>,
     jar: CookieJar,
     Path(id): Path<Uuid>,
-    Body(input): Body<ProfileUpdate>,
+    Body(input): Body<ProfileUpdateRequest>,
 ) -> Result<Json<User>> {
     handler
-        .handle((access(&jar), UpdateUser(Some(id), input)))
+        .handle((access(&jar), UpdateUser(Some(id), input.into())))
         .await
         .map(Json)
 }

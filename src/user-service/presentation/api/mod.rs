@@ -1,6 +1,7 @@
 mod auth;
 mod errors;
 mod extractors;
+mod profile_update;
 mod users;
 
 use axum::{Json, Router, extract::DefaultBodyLimit, http::StatusCode, routing::get};

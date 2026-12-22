@@ -54,7 +54,7 @@ async fn signup_login_and_profile(c: Client) {
     }
     let profile = c.get("/users/me", login.access()).await.expect(200).body;
     assert_eq!(profile.as_object().unwrap().len(), 8);
-    assert_eq!(profile["email"], "alice_5@example.org");
+    assert_eq!(profile["email"], "Alice_5@example.org");
     assert_eq!(profile["username"], "Alice_5");
     assert_eq!(profile["status"], "active");
     assert_eq!(profile["id"], user.id());
@@ -120,7 +120,7 @@ async fn unique_profiles(c: Client) {
         "USERNAME_ALREADY_EXISTS"
     );
     duplicate = registration("carol");
-    duplicate["email"] = json!("ALICE@example.org");
+    duplicate["email"] = json!("ALICE@Example.ORG");
     assert_eq!(
         c.post("/auth/email/signup", "", duplicate)
             .await
@@ -138,7 +138,8 @@ async fn unique_profiles(c: Client) {
     .expect(409);
     for invalid in [
         json!({"username":"no"}),
-        json!({"first_name":null}),
+        json!({"username":null,"first_name":"Ada"}),
+        json!({"first_name":null,"username":"other"}),
         json!({"status":"inactive"}),
         json!({"email":"other@example.org"}),
         json!({}),
@@ -188,7 +189,7 @@ async fn initialize_once(c: Client) {
 }
 
 async fn initialization_conflict(c: Client) {
-    let user = c.signup("alice").await;
+    let user = c.signup("Alice").await;
     let mut existing = registration("admin");
     existing["email"] = json!("alice@example.org");
     c.post("/admins/initialize", "", existing).await.expect(409);
@@ -283,10 +284,9 @@ async fn admin_user_lifecycle(c: Client) {
     )
     .await
     .expect(200);
-    assert_eq!(
-        c.get(&path, admin.access()).await.expect(200).body["username"],
-        "user_2"
-    );
+    let profile = c.get(&path, admin.access()).await.expect(200).body;
+    assert_eq!(profile["username"], "user_2");
+    assert_eq!(profile["last_name"], "Lee");
     c.post(
         &format!("/users/{}/deactivate", admin.id()),
         admin.access(),
