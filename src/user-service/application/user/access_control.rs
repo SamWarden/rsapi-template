@@ -3,10 +3,7 @@ use crate::{
         access_control::{require_active_user, require_admin},
         auth::Identity,
     },
-    domain::{
-        errors::{Error, Result},
-        user::Status,
-    },
+    domain::errors::{Error, Result},
     interface::gateway::user::UserGateway,
 };
 use std::sync::Arc;
@@ -41,14 +38,18 @@ impl UserAccessControl {
         Err(Error::Forbidden)
     }
 
-    pub async fn ensure_can_change_user_status(
+    pub async fn ensure_can_activate_user(&self, identity: Option<Identity>) -> Result<Uuid> {
+        let actor = require_admin(self.user_gateway.as_ref(), identity).await?;
+        Ok(actor.user_id)
+    }
+
+    pub async fn ensure_can_deactivate_user(
         &self,
         identity: Option<Identity>,
         user_id: Uuid,
-        status: Status,
     ) -> Result<Uuid> {
         let actor = require_admin(self.user_gateway.as_ref(), identity).await?;
-        if actor.user_id == user_id && status == Status::Inactive {
+        if actor.user_id == user_id {
             return Err(Error::Forbidden);
         }
         Ok(actor.user_id)

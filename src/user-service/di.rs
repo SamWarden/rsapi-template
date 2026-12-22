@@ -85,7 +85,8 @@ registry! {
             auth::command::{login::LoginHandler, logout::LogoutHandler, refresh::RefreshHandler},
             user::{
                 command::{
-                    create_user::CreateUserHandler, set_status::SetStatusHandler,
+                    activate_user::ActivateUserHandler, create_user::CreateUserHandler,
+                    deactivate_user::DeactivateUserHandler,
                     update_user::UpdateUserHandler, update_user_me::UpdateUserMeHandler,
                 },
                 query::{
@@ -177,9 +178,17 @@ registry! {
             Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(user_service): Inject<UserService>,
+        | async move {
+            Ok(ActivateUserHandler { tx, identity_provider, access_control, user_service })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(access_control),
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(user_service): Inject<UserService>,
             Inject(session_repo): Inject<Sessions>,
         | async move {
-            Ok(SetStatusHandler { tx, identity_provider, access_control, user_service, session_repo })
+            Ok(DeactivateUserHandler { tx, identity_provider, access_control, user_service, session_repo })
         }),
         provide(|
             Inject(access_control),

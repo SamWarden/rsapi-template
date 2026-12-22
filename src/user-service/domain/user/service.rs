@@ -69,20 +69,28 @@ impl UserService {
         Ok(user)
     }
 
-    pub async fn set_status(&self, id: Uuid, status: Status) -> Result<()> {
-        let mut user = self.user_repo.acquire(id).await?;
-        if user.status != status {
-            user.status = status;
-            user.updated_at = OffsetDateTime::now_utc();
-            self.user_repo.update(&user).await?;
-        }
-        Ok(())
+    pub async fn activate_user(&self, user_id: Uuid) -> Result<()> {
+        self.set_user_status(user_id, Status::Active).await
+    }
+
+    pub async fn deactivate_user(&self, user_id: Uuid) -> Result<()> {
+        self.set_user_status(user_id, Status::Inactive).await
     }
 
     // Lock the user until session creation or rotation completes.
     pub async fn require_active(&self, user_id: Uuid) -> Result<()> {
         if self.user_repo.acquire(user_id).await?.status != Status::Active {
             return Err(Error::Forbidden);
+        }
+        Ok(())
+    }
+
+    async fn set_user_status(&self, user_id: Uuid, status: Status) -> Result<()> {
+        let mut user = self.user_repo.acquire(user_id).await?;
+        if user.status != status {
+            user.status = status;
+            user.updated_at = OffsetDateTime::now_utc();
+            self.user_repo.update(&user).await?;
         }
         Ok(())
     }

@@ -380,9 +380,9 @@ async fn access_control(c: Client) {
         .await
         .expect(403);
     for action in ["activate", "deactivate"] {
-        c.post(&format!("{path}/{action}"), user.access(), Value::Null)
-            .await
-            .expect(403);
+        let uri = format!("{path}/{action}");
+        c.post(&uri, "", Value::Null).await.expect(401);
+        c.post(&uri, user.access(), Value::Null).await.expect(403);
     }
     c.post("/auth/logout", user.access(), Value::Null)
         .await
@@ -468,6 +468,11 @@ async fn admin_user_lifecycle(c: Client) {
     )
     .await
     .expect(403);
+    c.post(&format!("{path}/activate"), admin.access(), Value::Null)
+        .await
+        .expect(204);
+    c.get("/users/me", user.access()).await.expect(200);
+
     c.post(&format!("{path}/deactivate"), admin.access(), Value::Null)
         .await
         .expect(204);

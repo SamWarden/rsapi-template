@@ -1,7 +1,8 @@
 use crate::{
     application::user::{
         command::{
-            set_status::{SetStatus, SetStatusHandler},
+            activate_user::{ActivateUser, ActivateUserHandler},
+            deactivate_user::{DeactivateUser, DeactivateUserHandler},
             update_user::{UpdateUser, UpdateUserHandler},
             update_user_me::UpdateUserMeHandler,
         },
@@ -12,10 +13,7 @@ use crate::{
             get_users::ListUsersHandler,
         },
     },
-    domain::{
-        errors::Result,
-        user::{Status, User},
-    },
+    domain::{errors::Result, user::User},
     interface::handler::{CommandHandler, QueryHandler},
     presentation::api::{
         errors::ApiError,
@@ -98,15 +96,10 @@ pub async fn update_user(
 #[utoipa::path(post,path="/users/{id}/activate",tag="users",params(("id"=Uuid,Path,description="User ID")),security(("access_token"=[])),
     responses((status=204,description="Status changed"),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError)))]
 pub async fn activate(
-    InjectTransient(handler): InjectTransient<SetStatusHandler>,
+    InjectTransient(handler): InjectTransient<ActivateUserHandler>,
     Path { value: id }: Path<Uuid>,
 ) -> Result<StatusCode> {
-    handler
-        .handle(SetStatus {
-            user_id: id,
-            status: Status::Active,
-        })
-        .await?;
+    handler.handle(ActivateUser { user_id: id }).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -114,14 +107,9 @@ pub async fn activate(
 #[utoipa::path(post,path="/users/{id}/deactivate",tag="users",params(("id"=Uuid,Path,description="User ID")),security(("access_token"=[])),
     responses((status=204,description="Status changed"),(status=400,body=ApiError),(status=401,body=ApiError),(status=403,body=ApiError),(status=404,body=ApiError)))]
 pub async fn deactivate(
-    InjectTransient(handler): InjectTransient<SetStatusHandler>,
+    InjectTransient(handler): InjectTransient<DeactivateUserHandler>,
     Path { value: id }: Path<Uuid>,
 ) -> Result<StatusCode> {
-    handler
-        .handle(SetStatus {
-            user_id: id,
-            status: Status::Inactive,
-        })
-        .await?;
+    handler.handle(DeactivateUser { user_id: id }).await?;
     Ok(StatusCode::NO_CONTENT)
 }
