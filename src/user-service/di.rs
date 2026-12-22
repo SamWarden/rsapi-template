@@ -11,7 +11,10 @@ registry! {
     use crate::{
         domain::{admin::AdminService, user::UserService},
         infra::{
-            db::{Admins, DbSession, SeaOrmUserReader, Sessions, Users, tx_manager::SeaOrmTxManager},
+            db::{
+                Admins, DbSession, ReadConnection, SeaOrmUserReader, Sessions,
+                TransactionalConnection, Users, tx_manager::SeaOrmTxManager,
+            },
             identity_provider::JwtIdentityProvider,
             jwt_manager::HmacJwtManager,
             passwords::ArgonPasswords,
@@ -26,10 +29,12 @@ registry! {
     scope(Request) [
         provide(|Inject(pool)| async move { Ok(DbSession::new(pool)) }),
         provide(|Inject(session)| async move { Ok(SeaOrmTxManager { session }) }),
-        provide(|Inject(session)| async move { Ok(Users { session }) }),
-        provide(|Inject(session)| async move { Ok(Admins { session }) }),
-        provide(|Inject(session)| async move { Ok(Sessions { session }) }),
-        provide(|Inject(session)| async move { Ok(SeaOrmUserReader { session }) }),
+        provide(|Inject(session)| async move { Ok(TransactionalConnection::new(session)) }),
+        provide(|Inject(session)| async move { Ok(ReadConnection::new(session)) }),
+        provide(|Inject(db)| async move { Ok(Users { db }) }),
+        provide(|Inject(db)| async move { Ok(Admins { db }) }),
+        provide(|Inject(db)| async move { Ok(Sessions { db }) }),
+        provide(|Inject(db)| async move { Ok(SeaOrmUserReader { db }) }),
         provide(|Inject(jwt): Inject<HmacJwtManager>, Inject(user_reader): Inject<SeaOrmUserReader>| async move {
             Ok(JwtIdentityProvider { jwt, user_reader })
         }),

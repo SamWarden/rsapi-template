@@ -2,11 +2,14 @@ mod common;
 use common::{Client, Fixture, registration};
 use froodi::async_impl::Container;
 use libtest_mimic::Arguments;
-use sea_orm::{ConnectionTrait, DatabaseConnection};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, raw_sql};
 use serde_json::{Value, json};
 use user_service::{
     domain::{admin::AdminService, errors::Error, user::NewUser},
-    infra::db::{SeaOrmUserReader, Users, tx_manager::SeaOrmTxManager},
+    infra::db::{
+        ReadConnection, SeaOrmUserReader, TransactionalConnection, Users,
+        tx_manager::SeaOrmTxManager,
+    },
     interface::{reader::user::UserReader, repo::user::UserRepo, tx_manager::TxManager},
 };
 use uuid::Uuid;
@@ -28,6 +31,7 @@ fn main() {
             fixture.case("admin_user_lifecycle", admin_user_lifecycle),
             fixture.case("filtered_lists", filtered_lists),
             fixture.case("health_and_contract", health_and_contract),
+            fixture.container_case("session_connections", session_connections),
             fixture.container_case("request_transactions", request_transactions),
             fixture.container_case("failed_admin_insert", failed_admin_insert),
             fixture.container_case("cancelled_transaction", cancelled_transaction),
@@ -435,6 +439,53 @@ fn new_admin() -> NewUser {
         last_name: None,
         password_hash: "test-hash".into(),
     }
+}
+
+async fn session_connections(app: Container) {
+    let request = app.enter_build().unwrap();
+    let tx = request.get::<SeaOrmTxManager>().await.unwrap();
+    let db = request.get::<TransactionalConnection>().await.unwrap();
+    let reader = request.get::<ReadConnection>().await.unwrap();
+    let select = raw_sql!(Postgres, "SELECT 1");
+
+    assert_eq!(db.get_database_backend(), DbBackend::Postgres);
+    assert_eq!(reader.query_all_raw(select.clone()).await.unwrap().len(), 1);
+    assert!(matches!(
+        db.execute_raw(select.clone()).await,
+        Err(DbErr::Custom(_))
+    ));
+    assert!(matches!(
+        db.execute_unprepared("SELECT 1").await,
+        Err(DbErr::Custom(_))
+    ));
+    assert!(matches!(
+        db.query_one_raw(select.clone()).await,
+        Err(DbErr::Custom(_))
+    ));
+    assert!(matches!(
+        db.query_all_raw(select.clone()).await,
+        Err(DbErr::Custom(_))
+    ));
+
+    tx.begin().await.unwrap();
+    // Only the connection that created the temporary table can see it.
+    db.execute_unprepared("CREATE TEMP TABLE pending (id int) ON COMMIT DROP")
+        .await
+        .unwrap();
+    db.execute_raw(raw_sql!(Postgres, "INSERT INTO pending VALUES (1), (2)"))
+        .await
+        .unwrap();
+    let pending = raw_sql!(Postgres, "SELECT id FROM pending");
+    assert_eq!(db.query_all_raw(pending.clone()).await.unwrap().len(), 2);
+    assert_eq!(reader.query_all_raw(pending).await.unwrap().len(), 2);
+    tx.commit().await.unwrap();
+
+    assert!(matches!(
+        db.query_one_raw(select.clone()).await,
+        Err(DbErr::Custom(_))
+    ));
+    assert!(reader.query_one_raw(select).await.unwrap().is_some());
+    request.close().await;
 }
 
 async fn request_transactions(app: Container) {

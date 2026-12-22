@@ -179,13 +179,16 @@ routing, cookies, error mapping and OpenAPI. Each use case lives in a feature's
 handler's dependencies directly. The database pool, JWT manager and password
 hasher live for the lifetime of the application.
 
-Each request gets its own `DbSession`. The transaction manager, repositories
-and readers share that session. Call `tx.begin().await?` before writing and
-`tx.commit().await?` after all operations succeed. Repositories require an
-active transaction. Readers use the transaction when present and the pool
-otherwise. Use `tx.rollback().await?` to discard changes explicitly. SeaORM
-rolls back any unfinished transaction when the request session is dropped,
-including on errors and cancellation.
+Each request gets its own `DbSession`. Froodi shares it between the transaction
+manager and two SeaORM `ConnectionTrait` adapters. Inject `TransactionalConnection`
+into repositories to require an active transaction for every statement. Inject
+`ReadConnection` into readers to use the current transaction when present and
+the pool otherwise. Both adapters select the connection at execution time.
+
+Call `tx.begin().await?` before writing and `tx.commit().await?` after all
+operations succeed. Use `tx.rollback().await?` to discard changes explicitly.
+SeaORM rolls back any unfinished transaction when the request session is
+dropped, including on errors and cancellation.
 
 The `interface` module defines traits for handlers, authentication and transactions.
 Repository traits live in `interface/repo` and reader traits in `interface/reader`.
