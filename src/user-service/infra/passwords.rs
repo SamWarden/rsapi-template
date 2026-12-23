@@ -2,10 +2,7 @@ use crate::{
     domain::errors::{Error, Result},
     interface::password_hasher::PasswordHasher,
 };
-use argon2::{
-    Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier,
-    password_hash::{SaltString, rand_core::OsRng},
-};
+use argon2::{Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier};
 use async_trait::async_trait;
 use std::sync::Arc;
 use tokio::{sync::Semaphore, task::spawn_blocking};
@@ -18,9 +15,8 @@ pub struct ArgonPasswords {
 impl PasswordHasher for ArgonPasswords {
     async fn hash(&self, password: String) -> Result<String> {
         self.run(move || {
-            let salt = SaltString::generate(&mut OsRng);
             let hash = Argon2::default()
-                .hash_password(password.as_bytes(), &salt)
+                .hash_password(password.as_bytes())
                 .map_err(|e| anyhow::anyhow!("Password hashing failed: {e}"))?;
             Ok(hash.to_string())
         })

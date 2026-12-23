@@ -35,7 +35,8 @@ struct Claims {
 
 #[derive(Clone)]
 pub struct JwtConfig {
-    secret: SecretString,
+    signing: EncodingKey,
+    verification: DecodingKey,
     access_ttl: Duration,
     refresh_ttl: Duration,
 }
@@ -60,10 +61,12 @@ impl JwtConfig {
                 && refresh_ttl.as_secs() <= 31_536_000,
             "JWT_REFRESH_TTL must be longer than JWT_ACCESS_TTL, in whole seconds and at most 365d"
         );
+        let bytes = secret.expose_secret().as_bytes();
         Ok(Self {
+            signing: EncodingKey::from_secret(bytes)?,
+            verification: DecodingKey::from_secret(bytes)?,
             access_ttl: access_ttl.try_into()?,
             refresh_ttl: refresh_ttl.try_into()?,
-            secret,
         })
     }
 }
@@ -79,13 +82,12 @@ pub struct HmacJwtManager {
 
 impl HmacJwtManager {
     pub fn new(config: &JwtConfig, clock: Arc<dyn Clock>) -> Self {
-        let bytes = config.secret.expose_secret().as_bytes();
         Self {
             clock,
             access_ttl: config.access_ttl,
             refresh_ttl: config.refresh_ttl,
-            signing: EncodingKey::from_secret(bytes),
-            verification: DecodingKey::from_secret(bytes),
+            signing: config.signing.clone(),
+            verification: config.verification.clone(),
         }
     }
 }

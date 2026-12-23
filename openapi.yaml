@@ -59,25 +59,25 @@ paths:
           $ref: '#/components/schemas/Order'
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
         '400':
-          description: ''
+          description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
@@ -98,19 +98,19 @@ paths:
         required: true
       responses:
         '201':
-          description: ''
+          description: Created
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/InitializedAdmin'
         '409':
-          description: ''
+          description: Conflict
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '422':
-          description: ''
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -123,7 +123,7 @@ paths:
       operationId: initialized
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
@@ -142,7 +142,7 @@ paths:
         required: true
       responses:
         '200':
-          description: ''
+          description: OK
           headers:
             Set-Cookie:
               schema:
@@ -153,19 +153,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Identity'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '422':
-          description: ''
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -184,7 +184,7 @@ paths:
         required: true
       responses:
         '201':
-          description: ''
+          description: Created
           headers:
             Set-Cookie:
               schema:
@@ -195,13 +195,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Identity'
         '409':
-          description: ''
+          description: Conflict
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '422':
-          description: ''
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -216,7 +216,7 @@ paths:
         '204':
           description: Signed out
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -231,7 +231,7 @@ paths:
       operationId: refresh
       responses:
         '200':
-          description: ''
+          description: OK
           headers:
             Set-Cookie:
               schema:
@@ -242,13 +242,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Identity'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
@@ -308,25 +308,25 @@ paths:
           $ref: '#/components/schemas/Order'
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
         '400':
-          description: ''
+          description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
@@ -346,31 +346,31 @@ paths:
         required: true
       responses:
         '201':
-          description: ''
+          description: Created
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreatedUser'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: ''
+          description: Conflict
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '422':
-          description: ''
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -385,13 +385,13 @@ paths:
       operationId: me
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -411,25 +411,25 @@ paths:
         required: true
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: ''
+          description: Conflict
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '422':
-          description: ''
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -452,31 +452,31 @@ paths:
           format: uuid
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
         '400':
-          description: ''
+          description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: ''
+          description: Not Found
           content:
             application/json:
               schema:
@@ -504,43 +504,43 @@ paths:
         required: true
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
         '400':
-          description: ''
+          description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: ''
+          description: Not Found
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: ''
+          description: Conflict
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '422':
-          description: ''
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -565,25 +565,25 @@ paths:
         '204':
           description: Status changed
         '400':
-          description: ''
+          description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: ''
+          description: Not Found
           content:
             application/json:
               schema:
@@ -608,25 +608,25 @@ paths:
         '204':
           description: Status changed
         '400':
-          description: ''
+          description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '401':
-          description: ''
+          description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '403':
-          description: ''
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '404':
-          description: ''
+          description: Not Found
           content:
             application/json:
               schema:
@@ -640,7 +640,7 @@ paths:
       operationId: health
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
@@ -652,13 +652,13 @@ paths:
       operationId: ready
       responses:
         '200':
-          description: ''
+          description: OK
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
         '503':
-          description: ''
+          description: Service Unavailable
           content:
             application/json:
               schema:
@@ -676,9 +676,9 @@ components:
           type: string
         data:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/ErrorData'
             description: The submitted value for a username or email conflict, otherwise null.
+          - type: 'null'
         message:
           type: string
     CreatedUser:
