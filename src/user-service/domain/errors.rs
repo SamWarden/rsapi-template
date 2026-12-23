@@ -13,9 +13,9 @@ pub enum Error {
     #[error("Names cannot be blank")]
     InvalidProfile,
     #[error("Email already registered")]
-    EmailTaken,
+    EmailTaken { email: String },
     #[error("Username already registered")]
-    UsernameTaken,
+    UsernameTaken { username: String },
     #[error("An administrator already exists")]
     Initialized,
     #[error("User not found")]

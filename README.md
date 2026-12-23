@@ -120,7 +120,6 @@ rm "$jar"
 ## HTTP contract
 
 All paths below are relative to `/api/v1`. Send JSON for requests with bodies.
-Errors have the shape `{"code":"INVALID_USERNAME","message":"..."}`.
 
 | Method and path | Access | Result |
 | --- | --- | --- |
@@ -161,6 +160,37 @@ GET /api/v1/users?user_id=<uuid1>&user_id=<uuid2>&status=active&status=inactive&
 Sort by any profile field. Defaults are `created_at`, `desc`, limit 20 (1–100)
 and offset 0. The response includes `data` and `pagination` with `limit`,
 `offset` and the filtered `total` before pagination.
+
+### Error responses
+
+Every error response includes `code`, `message` and `data`. Use `code` for client
+logic. For a username or email conflict (HTTP 409), `data` contains only the
+conflicting value submitted by the caller. Email retains the submitted case.
+All other errors return `"data": null`.
+
+```json
+{
+  "code": "USERNAME_ALREADY_EXISTS",
+  "message": "Username already registered",
+  "data": {"username": "alice"}
+}
+```
+
+```json
+{
+  "code": "EMAIL_ALREADY_EXISTS",
+  "message": "Email already registered",
+  "data": {"email": "Alice@example.org"}
+}
+```
+
+```json
+{
+  "code": "FORBIDDEN",
+  "message": "Access denied",
+  "data": null
+}
+```
 
 ### Sessions
 
@@ -213,7 +243,8 @@ a parameterized test. Use `tests/generators` to prepare users and sessions,
 then send the request under test through the client. The helpers in
 `tests/responses` describe the expected JSON. `assert_response` checks the
 status and exact body, including UUIDs and RFC 3339 timestamps.
-`assert_error_response` checks the status, error code and a nonempty message.
+`assert_error_response` checks the status, error code, a nonempty message and
+`data: null`. Use the conflict response helpers for errors with data.
 Database and transaction tests live in `tests/integration/db.rs`.
 
 The source root is `src/user-service`. HTTP controllers live in

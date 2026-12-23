@@ -20,6 +20,10 @@ pub fn tests(suite: &mut Suite) {
         "existing_admin_blocks_creation",
         existing_admin_blocks_creation,
     );
+    suite.container_test(
+        "username_constraint_returns_attempted_value",
+        username_constraint_returns_attempted_value,
+    );
     suite.container_test("writes_require_transaction", writes_require_transaction);
     suite.container_test(
         "connections_share_transaction",
@@ -89,6 +93,24 @@ fn new_admin() -> NewUser {
         last_name: None,
         password_hash: "test-hash".into(),
     }
+}
+
+async fn username_constraint_returns_attempted_value(app: Container) {
+    let request = DbRequest::new(&app).await;
+    let mut duplicate = initialize_admin(&request).await;
+    duplicate.id = uuid::Uuid::now_v7();
+    duplicate.email = "second@example.org".into();
+
+    // Bypass the availability check to exercise the unique constraint deterministically.
+    let result = request
+        .tx
+        .read_write(request.users.add(&duplicate, "test-hash"))
+        .await;
+
+    assert!(
+        matches!(result, Err(Error::UsernameTaken { username }) if username == duplicate.username)
+    );
+    request.close().await;
 }
 
 async fn writes_require_transaction(app: Container) {

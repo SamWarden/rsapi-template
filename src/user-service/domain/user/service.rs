@@ -112,7 +112,9 @@ impl UserService {
             return Err(Error::InvalidUsername);
         }
         if self.user_repo.username_exists(username).await? {
-            return Err(Error::UsernameTaken);
+            return Err(Error::UsernameTaken {
+                username: username.to_owned(),
+            });
         }
         Ok(())
     }

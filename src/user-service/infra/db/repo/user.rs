@@ -6,6 +6,7 @@ use crate::{
     infra::db::{
         TransactionalConnection,
         converters::user::profile_changes,
+        errors::user_write_error,
         schema::user::{ActiveModel, Column, Entity, Profile},
     },
     interface::repo::user::UserRepo,
@@ -46,14 +47,16 @@ impl UserRepo for Users {
             ..profile_changes(user)
         })
         .exec_without_returning(self.db.as_ref())
-        .await?;
+        .await
+        .map_err(|err| user_write_error(err, user))?;
         Ok(())
     }
 
     async fn update(&self, user: &User) -> Result<()> {
         Entity::update(profile_changes(user))
             .exec_without_returning(self.db.as_ref())
-            .await?;
+            .await
+            .map_err(|err| user_write_error(err, user))?;
         Ok(())
     }
 }

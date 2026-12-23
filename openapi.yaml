@@ -626,11 +626,31 @@ components:
       required:
       - code
       - message
+      - data
       properties:
         code:
           type: string
+        data:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ErrorData'
+            description: The submitted value for a username or email conflict, otherwise null.
         message:
           type: string
+    ErrorData:
+      oneOf:
+      - type: object
+        required:
+        - username
+        properties:
+          username:
+            type: string
+      - type: object
+        required:
+        - email
+        properties:
+          email:
+            type: string
     Health:
       type: object
       required:

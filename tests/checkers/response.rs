@@ -19,5 +19,9 @@ pub fn assert_response(response: &Response, status: u16, expected: Value) {
 
 #[track_caller]
 pub fn assert_error_response(response: &Response, status: u16, code: ErrorCode) {
-    assert_response(response, status, json!({"code": code, "message": MESSAGE}));
+    assert_response(
+        response,
+        status,
+        json!({"code": code, "message": MESSAGE, "data": null}),
+    );
 }

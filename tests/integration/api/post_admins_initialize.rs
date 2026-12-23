@@ -3,7 +3,7 @@ use crate::{
     dto::ErrorCode,
     fixtures::{Client, Suite},
     generators::{create_user, initialize_admin, user_data},
-    responses::created_admin_response,
+    responses::{created_admin_response, email_already_exists, username_already_exists},
 };
 use sea_orm::{ConnectionTrait, DatabaseConnection};
 use serde_json::json;
@@ -49,6 +49,16 @@ pub fn tests(suite: &mut Suite) {
         },
     );
 
+    suite.test("rejects_taken_username", |client| async move {
+        let user = create_user(&client).await;
+        let mut data = user_data();
+        data.username = user.data.username;
+
+        let response = client.post(PATH).json(&data).await;
+
+        assert_response(&response, 409, username_already_exists(&data.username));
+    });
+
     suite.test(
         "email_conflict_does_not_promote_user",
         |client| async move {
@@ -56,9 +66,9 @@ pub fn tests(suite: &mut Suite) {
             let mut data = user_data();
             data.email = user.data.email.to_ascii_lowercase();
 
-            let response = client.post(PATH).json(data).await;
+            let response = client.post(PATH).json(&data).await;
 
-            assert_error_response(&response, 409, ErrorCode::EmailAlreadyExists);
+            assert_response(&response, 409, email_already_exists(&data.email));
             let admins = client
                 .get("/api/v1/admins")
                 .cookie(&user.access)

@@ -3,7 +3,7 @@ use crate::{
     dto::ErrorCode,
     fixtures::Suite,
     generators::{create_user, initialize_admin},
-    responses::user_response,
+    responses::{user_response, username_already_exists},
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -82,7 +82,11 @@ pub fn tests(suite: &mut Suite) {
             .json(update)
             .await;
 
-        assert_error_response(&response, 409, ErrorCode::UsernameAlreadyExists);
+        assert_response(
+            &response,
+            409,
+            username_already_exists(&admin.data.username),
+        );
     });
 
     suite.test("admin_cannot_update_email", |client| async move {

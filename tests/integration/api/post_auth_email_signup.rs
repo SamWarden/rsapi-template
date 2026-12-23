@@ -3,7 +3,7 @@ use crate::{
     dto::ErrorCode,
     fixtures::Suite,
     generators::{create_user, user_data},
-    responses::session_response,
+    responses::{email_already_exists, session_response, username_already_exists},
 };
 use serde_json::json;
 
@@ -77,9 +77,9 @@ pub fn tests(suite: &mut Suite) {
         let mut data = user_data();
         data.username = user.data.username;
 
-        let response = client.post(PATH).json(data).await;
+        let response = client.post(PATH).json(&data).await;
 
-        assert_error_response(&response, 409, ErrorCode::UsernameAlreadyExists);
+        assert_response(&response, 409, username_already_exists(&data.username));
     });
 
     suite.test("email_uniqueness_ignores_case", |client| async move {
@@ -87,8 +87,8 @@ pub fn tests(suite: &mut Suite) {
         let mut data = user_data();
         data.email = user.data.email.to_ascii_uppercase();
 
-        let response = client.post(PATH).json(data).await;
+        let response = client.post(PATH).json(&data).await;
 
-        assert_error_response(&response, 409, ErrorCode::EmailAlreadyExists);
+        assert_response(&response, 409, email_already_exists(&data.email));
     });
 }

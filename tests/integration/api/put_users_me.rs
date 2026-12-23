@@ -3,7 +3,7 @@ use crate::{
     dto::ErrorCode,
     fixtures::Suite,
     generators::create_user,
-    responses::user_response,
+    responses::{user_response, username_already_exists},
 };
 use serde_json::json;
 
@@ -100,7 +100,11 @@ pub fn tests(suite: &mut Suite) {
 
         let response = client.put(PATH).cookie(&bob.access).json(update).await;
 
-        assert_error_response(&response, 409, ErrorCode::UsernameAlreadyExists);
+        assert_response(
+            &response,
+            409,
+            username_already_exists(&alice.data.username),
+        );
     });
 
     suite.test("only_one_user_can_claim_a_username", |client| async move {
@@ -122,6 +126,6 @@ pub fn tests(suite: &mut Suite) {
         expected["username"] = json!("carol");
         expected["last_name"] = json!(null);
         assert_response(&success, 200, expected);
-        assert_error_response(&conflict, 409, ErrorCode::UsernameAlreadyExists);
+        assert_response(&conflict, 409, username_already_exists("carol"));
     });
 }
