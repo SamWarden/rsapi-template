@@ -18,14 +18,16 @@ pub struct RefreshHandler {
 impl CommandHandler<&str> for RefreshHandler {
     type Output = AuthResult;
     async fn handle(&self, token: &str) -> Result<AuthResult> {
-        let identity = self.jwt.refresh(token)?;
-        self.tx.begin().await?;
-        self.user_service.require_active(identity.user_id).await?;
-        let (tokens, session) = self.jwt.issue(identity)?;
-        self.session_repo
-            .rotate(session, self.jwt.fingerprint(token))
-            .await?;
-        self.tx.commit().await?;
-        Ok(tokens)
+        self.tx
+            .read_write(async {
+                let identity = self.jwt.refresh(token)?;
+                self.user_service.require_active(identity.user_id).await?;
+                let (tokens, session) = self.jwt.issue(identity)?;
+                self.session_repo
+                    .rotate(session, self.jwt.fingerprint(token))
+                    .await?;
+                Ok(tokens)
+            })
+            .await
     }
 }

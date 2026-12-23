@@ -1,8 +1,12 @@
 use crate::fixtures::{DbRequest, Suite};
 use froodi::async_impl::Container;
-use sea_orm::{ConnectionTrait, DbBackend, DbErr, raw_sql};
+use sea_orm::{ConnectionTrait, DbBackend, DbErr, RuntimeErr, raw_sql};
+use std::sync::Arc;
 use user_service::{
-    domain::{errors::Error, user::NewUser},
+    domain::{
+        errors::{Error, Result},
+        user::{NewUser, User},
+    },
     infra::db::{ReadConnection, TransactionalConnection, tx_manager::SeaOrmTxManager},
     interface::{
         reader::{admin::AdminReader, user::UserReader},
@@ -21,7 +25,12 @@ pub fn tests(suite: &mut Suite) {
         "connections_share_transaction",
         connections_share_transaction,
     );
-    suite.container_test("invalid_transaction_state", invalid_transaction_state);
+    suite.container_test(
+        "nested_transactions_are_rejected",
+        nested_transactions_are_rejected,
+    );
+    suite.container_test("read_only_rejects_writes", read_only_rejects_writes);
+    suite.container_test("read_only_keeps_snapshot", read_only_keeps_snapshot);
     suite.container_test(
         "uncommitted_writes_are_isolated",
         uncommitted_writes_are_isolated,
@@ -44,24 +53,32 @@ pub fn tests(suite: &mut Suite) {
 async fn existing_admin_blocks_creation(app: Container) {
     let request = DbRequest::new(&app).await;
 
-    request.tx.begin().await.unwrap();
-    request.admins.initialize(new_admin()).await.unwrap();
-    request.tx.commit().await.unwrap();
+    initialize_admin(&request).await;
 
     let candidate = NewUser {
         username: "second".into(),
         email: "second@example.org".into(),
         ..new_admin()
     };
-    request.tx.begin().await.unwrap();
-    assert!(matches!(
-        request.admins.initialize(candidate).await,
-        Err(Error::Initialized)
-    ));
-    // Check before rollback so it cannot hide an unintended user insert.
-    assert!(!request.users.username_exists("second").await.unwrap());
-    request.tx.rollback().await.unwrap();
+    let result = request
+        .tx
+        .read_write(async {
+            let result = request.admins.initialize(candidate).await;
+            // Check before rollback so it cannot hide an unintended user insert.
+            assert!(!request.users.username_exists("second").await?);
+            result
+        })
+        .await;
+    assert!(matches!(result, Err(Error::Initialized)));
     request.close().await;
+}
+
+async fn initialize_admin(request: &DbRequest) -> User {
+    request
+        .tx
+        .read_write(request.admins.initialize(new_admin()))
+        .await
+        .unwrap()
 }
 
 fn new_admin() -> NewUser {
@@ -104,22 +121,23 @@ async fn writes_require_transaction(app: Container) {
 
 async fn connections_share_transaction(app: Container) {
     let request = app.enter_build().unwrap();
-    let tx = request.get::<SeaOrmTxManager>().await.unwrap();
+    let tx: Arc<dyn TxManager> = request.get::<SeaOrmTxManager>().await.unwrap();
     let db = request.get::<TransactionalConnection>().await.unwrap();
     let reader = request.get::<ReadConnection>().await.unwrap();
 
-    tx.begin().await.unwrap();
-    // Only the connection that created the temporary table can see it.
-    db.execute_unprepared("CREATE TEMP TABLE pending (id int) ON COMMIT DROP")
-        .await
-        .unwrap();
-    db.execute_raw(raw_sql!(Postgres, "INSERT INTO pending VALUES (1), (2)"))
-        .await
-        .unwrap();
-    let pending = raw_sql!(Postgres, "SELECT id FROM pending");
-    assert_eq!(db.query_all_raw(pending.clone()).await.unwrap().len(), 2);
-    assert_eq!(reader.query_all_raw(pending).await.unwrap().len(), 2);
-    tx.commit().await.unwrap();
+    tx.read_write(async {
+        // Only the connection that created the temporary table can see it.
+        db.execute_unprepared("CREATE TEMP TABLE pending (id int) ON COMMIT DROP")
+            .await?;
+        db.execute_raw(raw_sql!(Postgres, "INSERT INTO pending VALUES (1), (2)"))
+            .await?;
+        let pending = raw_sql!(Postgres, "SELECT id FROM pending");
+        assert_eq!(db.query_all_raw(pending.clone()).await?.len(), 2);
+        assert_eq!(reader.query_all_raw(pending).await?.len(), 2);
+        Ok(())
+    })
+    .await
+    .unwrap();
 
     let select = raw_sql!(Postgres, "SELECT 1");
     assert!(matches!(
@@ -130,51 +148,113 @@ async fn connections_share_transaction(app: Container) {
     request.close().await;
 }
 
-async fn invalid_transaction_state(app: Container) {
-    let request = app.enter_build().unwrap();
-    let tx = request.get::<SeaOrmTxManager>().await.unwrap();
-
-    assert!(tx.commit().await.is_err());
-    assert!(tx.rollback().await.is_err());
-    tx.begin().await.unwrap();
-    assert!(tx.begin().await.is_err());
-    tx.rollback().await.unwrap();
+async fn nested_transactions_are_rejected(app: Container) {
+    let request = DbRequest::new(&app).await;
+    request
+        .tx
+        .read_write(async {
+            assert!(request.tx.read_only(async { Ok(()) }).await.is_err());
+            assert!(request.tx.read_write(async { Ok(()) }).await.is_err());
+            request.admins.initialize(new_admin()).await
+        })
+        .await
+        .unwrap();
+    assert!(request.admin_reader.initialized().await.unwrap());
     request.close().await;
+}
+
+async fn read_only_rejects_writes(app: Container) {
+    let request = DbRequest::new(&app).await;
+    let user = initialize_admin(&request).await;
+
+    let result = request.tx.read_only(request.users.update(&user)).await;
+
+    let Err(Error::Unexpected(error)) = result else {
+        panic!("Expected PostgreSQL to reject the update");
+    };
+    let Some(DbErr::Exec(RuntimeErr::SqlxError(err)) | DbErr::Query(RuntimeErr::SqlxError(err))) =
+        error.downcast_ref::<DbErr>()
+    else {
+        panic!("Expected a SQL error, got {error}");
+    };
+    let code = err.as_database_error().and_then(|db| db.code());
+    assert_eq!(code.as_deref(), Some("25006")); // read_only_sql_transaction
+    request
+        .tx
+        .read_write(request.users.update(&user))
+        .await
+        .unwrap();
+    request.close().await;
+}
+
+async fn read_only_keeps_snapshot(app: Container) {
+    let first = DbRequest::new(&app).await;
+    let second = DbRequest::new(&app).await;
+
+    first
+        .tx
+        .read_only(async {
+            assert!(!first.admin_reader.initialized().await?);
+            let user = second
+                .tx
+                .read_write(second.admins.initialize(new_admin()))
+                .await?;
+            assert!(!first.admin_reader.initialized().await?);
+            assert!(matches!(
+                first.reader.get(user.id).await,
+                Err(Error::UserNotFound)
+            ));
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    assert!(first.admin_reader.initialized().await.unwrap());
+    first.close().await;
+    second.close().await;
 }
 
 async fn uncommitted_writes_are_isolated(app: Container) {
     let first = DbRequest::new(&app).await;
     let second = DbRequest::new(&app).await;
 
-    first.tx.begin().await.unwrap();
-    second.tx.begin().await.unwrap();
-    let user = first.admins.initialize(new_admin()).await.unwrap();
-    assert!(first.admin_reader.initialized().await.unwrap());
-    assert_eq!(first.reader.get(user.id).await.unwrap().username, "admin");
-    assert!(!second.admin_reader.initialized().await.unwrap());
-    assert!(matches!(
-        second.reader.get(user.id).await,
-        Err(Error::UserNotFound)
-    ));
-
-    first.tx.rollback().await.unwrap();
-    second.tx.commit().await.unwrap();
+    first
+        .tx
+        .read_write(async {
+            let user = first.admins.initialize(new_admin()).await?;
+            assert!(first.admin_reader.initialized().await?);
+            assert_eq!(first.reader.get(user.id).await?.username, "admin");
+            assert!(!second.admin_reader.initialized().await?);
+            assert!(matches!(
+                second.reader.get(user.id).await,
+                Err(Error::UserNotFound)
+            ));
+            Ok(())
+        })
+        .await
+        .unwrap();
     first.close().await;
     second.close().await;
 }
 
 async fn rollback_discards_user_and_admin(app: Container) {
     let request = DbRequest::new(&app).await;
-    request.tx.begin().await.unwrap();
-    let user = request.admins.initialize(new_admin()).await.unwrap();
+    let mut id = None;
+    let result = request
+        .tx
+        .read_write(async {
+            id = Some(request.admins.initialize(new_admin()).await?.id);
+            Err::<(), _>(Error::Forbidden)
+        })
+        .await;
 
-    request.tx.rollback().await.unwrap();
-
+    assert!(matches!(result, Err(Error::Forbidden)));
     assert!(!request.admin_reader.initialized().await.unwrap());
     assert!(matches!(
-        request.reader.get(user.id).await,
+        request.reader.get(id.unwrap()).await,
         Err(Error::UserNotFound)
     ));
+    initialize_admin(&request).await;
     request.close().await;
 }
 
@@ -182,10 +262,8 @@ async fn commit_publishes_user_and_admin(app: Container) {
     let first = DbRequest::new(&app).await;
     let second = DbRequest::new(&app).await;
     assert!(!second.admin_reader.initialized().await.unwrap());
-    first.tx.begin().await.unwrap();
-    let user = first.admins.initialize(new_admin()).await.unwrap();
 
-    first.tx.commit().await.unwrap();
+    let user = initialize_admin(&first).await;
 
     assert!(second.admin_reader.initialized().await.unwrap());
     assert_eq!(second.reader.get(user.id).await.unwrap().username, "admin");
@@ -195,9 +273,7 @@ async fn commit_publishes_user_and_admin(app: Container) {
 
 async fn repository_never_falls_back_to_pool(app: Container) {
     let request = DbRequest::new(&app).await;
-    request.tx.begin().await.unwrap();
-    let mut user = request.admins.initialize(new_admin()).await.unwrap();
-    request.tx.commit().await.unwrap();
+    let mut user = initialize_admin(&request).await;
 
     user.first_name = "Changed".into();
     assert!(request.users.update(&user).await.is_err());
@@ -206,33 +282,32 @@ async fn repository_never_falls_back_to_pool(app: Container) {
 }
 
 async fn cancelled_transaction(app: Container) {
-    let background = app.clone();
+    let request = DbRequest::new(&app).await;
+    let tx = request.tx.clone();
+    let admins = request.admins.clone();
     let (inserted, wait_for_insert) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {
-        let request = DbRequest::new(&background).await;
-        request.tx.begin().await.unwrap();
-        let user = request.admins.initialize(new_admin()).await.unwrap();
-        inserted.send(user.id).unwrap();
-        std::future::pending::<()>().await;
+        tx.read_write(async {
+            let user = admins.initialize(new_admin()).await?;
+            inserted.send(user.id).unwrap();
+            std::future::pending::<Result<()>>().await
+        })
+        .await
     });
     let id = wait_for_insert.await.unwrap();
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
 
-    // Retrying the same registration also proves that the initialization lock was released.
-    let next = DbRequest::new(&app).await;
-    next.tx.begin().await.unwrap();
+    // Retry in the same request to prove cancellation released the transaction and lock.
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        next.admins.initialize(new_admin()),
+        initialize_admin(&request),
     )
     .await
-    .expect("cancelled request retained the admin lock")
-    .unwrap();
-    next.tx.commit().await.unwrap();
+    .expect("cancelled transaction retained the admin lock");
     assert!(matches!(
-        next.reader.get(id).await,
+        request.reader.get(id).await,
         Err(Error::UserNotFound)
     ));
-    next.close().await;
+    request.close().await;
 }

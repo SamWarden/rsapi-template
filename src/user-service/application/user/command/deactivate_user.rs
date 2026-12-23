@@ -29,17 +29,20 @@ impl CommandHandler<DeactivateUser> for DeactivateUserHandler {
 
     async fn handle(&self, command: DeactivateUser) -> Result<()> {
         let identity = self
-            .identity_provider
-            .get_identity()?
-            .ok_or(Error::Unauthorized)?;
-        self.access_control
-            .ensure_can_deactivate_user(identity, command.user_id)
+            .tx
+            .read_write(async {
+                let identity = self
+                    .identity_provider
+                    .get_identity()?
+                    .ok_or(Error::Unauthorized)?;
+                self.access_control
+                    .ensure_can_deactivate_user(identity, command.user_id)
+                    .await?;
+                self.user_service.deactivate_user(command.user_id).await?;
+                self.session_repo.revoke_all(command.user_id).await?;
+                Ok(identity)
+            })
             .await?;
-
-        self.tx.begin().await?;
-        self.user_service.deactivate_user(command.user_id).await?;
-        self.session_repo.revoke_all(command.user_id).await?;
-        self.tx.commit().await?;
         tracing::info!(
             user_id = %command.user_id,
             actor = %identity.user_id,

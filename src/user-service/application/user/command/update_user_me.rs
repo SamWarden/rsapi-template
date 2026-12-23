@@ -21,17 +21,19 @@ impl CommandHandler<ProfileUpdate> for UpdateUserMeHandler {
     type Output = User;
 
     async fn handle(&self, profile: ProfileUpdate) -> Result<User> {
-        let identity = self
-            .identity_provider
-            .get_identity()?
-            .ok_or(Error::Unauthorized)?;
-        self.access_control
-            .ensure_can_change_user(identity, identity.user_id)
+        let user = self
+            .tx
+            .read_write(async {
+                let identity = self
+                    .identity_provider
+                    .get_identity()?
+                    .ok_or(Error::Unauthorized)?;
+                self.access_control
+                    .ensure_can_change_user(identity, identity.user_id)
+                    .await?;
+                self.user_service.update(identity.user_id, profile).await
+            })
             .await?;
-
-        self.tx.begin().await?;
-        let user = self.user_service.update(identity.user_id, profile).await?;
-        self.tx.commit().await?;
         tracing::info!(user_id = %user.id, "Profile updated");
         Ok(user)
     }

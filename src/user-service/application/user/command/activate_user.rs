@@ -27,16 +27,19 @@ impl CommandHandler<ActivateUser> for ActivateUserHandler {
 
     async fn handle(&self, command: ActivateUser) -> Result<()> {
         let identity = self
-            .identity_provider
-            .get_identity()?
-            .ok_or(Error::Unauthorized)?;
-        self.access_control
-            .ensure_can_activate_user(identity)
+            .tx
+            .read_write(async {
+                let identity = self
+                    .identity_provider
+                    .get_identity()?
+                    .ok_or(Error::Unauthorized)?;
+                self.access_control
+                    .ensure_can_activate_user(identity)
+                    .await?;
+                self.user_service.activate_user(command.user_id).await?;
+                Ok(identity)
+            })
             .await?;
-
-        self.tx.begin().await?;
-        self.user_service.activate_user(command.user_id).await?;
-        self.tx.commit().await?;
         tracing::info!(
             user_id = %command.user_id,
             actor = %identity.user_id,

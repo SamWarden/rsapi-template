@@ -50,9 +50,8 @@ impl<const REQUIRE_TX: bool> SessionConnection<REQUIRE_TX> {
         &self,
         operation: impl AsyncFnOnce(DatabaseExecutor<'_>) -> Result<T, DbErr>,
     ) -> Result<T, DbErr> {
-        // Keep the transaction borrowed until the statement finishes.
-        let transaction = self.session.transaction.lock().await;
-        match transaction.as_ref() {
+        let transaction = self.session.transaction.lock().await.upgrade();
+        match transaction.as_deref() {
             Some(tx) => operation(tx.into()).await,
             None if REQUIRE_TX => Err(DbErr::Custom(
                 "Repository operation requires an active transaction".into(),

@@ -30,14 +30,17 @@ pub struct LoginHandler {
 impl CommandHandler<Login> for LoginHandler {
     type Output = AuthResult;
     async fn handle(&self, input: Login) -> Result<AuthResult> {
-        let email = UserService::email(&input.email)?;
-        let (id, hash) = self.user_reader.credentials(&email).await?;
-        self.password_hasher.verify(input.password, hash).await?;
-        self.tx.begin().await?;
-        self.user_service.require_active(id).await?;
-        let result = start_session(id, self.jwt.as_ref(), self.session_repo.as_ref()).await?;
-        self.tx.commit().await?;
-        tracing::info!(%id, "Signed in");
+        let result = self
+            .tx
+            .read_write(async {
+                let email = UserService::email(&input.email)?;
+                let (id, hash) = self.user_reader.credentials(&email).await?;
+                self.password_hasher.verify(input.password, hash).await?;
+                self.user_service.require_active(id).await?;
+                start_session(id, self.jwt.as_ref(), self.session_repo.as_ref()).await
+            })
+            .await?;
+        tracing::info!(id = %result.identity.user_id, "Signed in");
         Ok(result)
     }
 }

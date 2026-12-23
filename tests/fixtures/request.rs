@@ -3,10 +3,11 @@ use std::sync::Arc;
 use user_service::{
     domain::admin::AdminService,
     infra::db::{SeaOrmAdminReader, SeaOrmUserReader, Users, tx_manager::SeaOrmTxManager},
+    interface::tx_manager::TxManager,
 };
 
 pub struct DbRequest {
-    pub tx: Arc<SeaOrmTxManager>,
+    pub tx: Arc<dyn TxManager>,
     pub admins: Arc<AdminService>,
     pub admin_reader: Arc<SeaOrmAdminReader>,
     pub reader: Arc<SeaOrmUserReader>,
@@ -18,7 +19,7 @@ impl DbRequest {
     pub async fn new(app: &Container) -> Self {
         let scope = app.clone().enter_build().unwrap();
         Self {
-            tx: scope.get().await.unwrap(),
+            tx: scope.get::<SeaOrmTxManager>().await.unwrap(),
             admins: scope.get().await.unwrap(),
             admin_reader: scope.get().await.unwrap(),
             reader: scope.get().await.unwrap(),

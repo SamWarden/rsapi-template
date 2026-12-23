@@ -23,9 +23,10 @@ impl CommandHandler<Registration> for InitializeHandler {
     type Output = InitializedAdmin;
     async fn handle(&self, input: Registration) -> Result<InitializedAdmin> {
         let input = prepare_registration(input, self.password_hasher.as_ref()).await?;
-        self.tx.begin().await?;
-        let user = self.admin_service.initialize(input).await?;
-        self.tx.commit().await?;
+        let user = self
+            .tx
+            .read_write(self.admin_service.initialize(input))
+            .await?;
         tracing::info!(user_id = %user.id, "Administrator initialized");
         Ok(InitializedAdmin { user_id: user.id })
     }

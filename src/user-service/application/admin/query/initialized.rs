@@ -1,6 +1,6 @@
 use crate::{
     domain::errors::Result,
-    interface::{handler::QueryHandler, reader::admin::AdminReader},
+    interface::{handler::QueryHandler, reader::admin::AdminReader, tx_manager::TxManager},
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -12,14 +12,19 @@ pub struct Initialized {
 }
 
 pub struct InitializedHandler {
+    pub tx: Arc<dyn TxManager>,
     pub admin_reader: Arc<dyn AdminReader>,
 }
 
 impl QueryHandler<()> for InitializedHandler {
     type Output = Initialized;
     async fn handle(&self, (): ()) -> Result<Initialized> {
-        Ok(Initialized {
-            initialized: self.admin_reader.initialized().await?,
-        })
+        self.tx
+            .read_only(async {
+                Ok(Initialized {
+                    initialized: self.admin_reader.initialized().await?,
+                })
+            })
+            .await
     }
 }

@@ -112,16 +112,18 @@ registry! {
             Ok(InitializeHandler { tx, admin_service, password_hasher })
         }),
         provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
             Inject(admin_reader): Inject<SeaOrmAdminReader>,
         | async move {
-            Ok(InitializedHandler { admin_reader })
+            Ok(InitializedHandler { tx, admin_reader })
         }),
         provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
             Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(admin_reader): Inject<SeaOrmAdminReader>,
         | async move {
-            Ok(ListAdminsHandler { identity_provider, access_control, admin_reader })
+            Ok(ListAdminsHandler { tx, identity_provider, access_control, admin_reader })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
@@ -191,25 +193,28 @@ registry! {
             Ok(DeactivateUserHandler { tx, identity_provider, access_control, user_service, session_repo })
         }),
         provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
             Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(user_reader): Inject<SeaOrmUserReader>,
         | async move {
-            Ok(GetUserHandler { identity_provider, access_control, user_reader })
+            Ok(GetUserHandler { tx, identity_provider, access_control, user_reader })
         }),
         provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
             Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(user_reader): Inject<SeaOrmUserReader>,
         | async move {
-            Ok(GetUserMeHandler { identity_provider, access_control, user_reader })
+            Ok(GetUserMeHandler { tx, identity_provider, access_control, user_reader })
         }),
         provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
             Inject(access_control),
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(user_reader): Inject<SeaOrmUserReader>,
         | async move {
-            Ok(ListUsersHandler { identity_provider, access_control, user_reader })
+            Ok(ListUsersHandler { tx, identity_provider, access_control, user_reader })
         }),
     ],
 }

@@ -1,7 +1,10 @@
 use super::session::DbSession;
-use crate::{domain::errors::Result, interface::tx_manager::TxManager};
+use crate::{
+    domain::errors::Result,
+    interface::tx_manager::{TxManager, TxMode, TxOperation},
+};
 use async_trait::async_trait;
-use sea_orm::TransactionTrait;
+use sea_orm::{AccessMode, IsolationLevel, TransactionTrait};
 use std::sync::Arc;
 
 pub struct SeaOrmTxManager {
@@ -10,30 +13,36 @@ pub struct SeaOrmTxManager {
 
 #[async_trait]
 impl TxManager for SeaOrmTxManager {
-    async fn begin(&self) -> Result<()> {
-        let mut transaction = self.session.transaction.lock().await;
-        if transaction.is_some() {
-            return Err(anyhow::anyhow!("Transaction already active").into());
+    async fn run(&self, mode: TxMode, operation: TxOperation<'_>) -> Result<()> {
+        let (isolation, access) = match mode {
+            TxMode::ReadWrite => (IsolationLevel::ReadCommitted, AccessMode::ReadWrite),
+            TxMode::ReadOnly => (IsolationLevel::RepeatableRead, AccessMode::ReadOnly),
+        };
+        let tx = {
+            let mut active = self.session.transaction.lock().await;
+            if active.upgrade().is_some() {
+                return Err(anyhow::anyhow!("Transaction already active").into());
+            }
+            let tx = Arc::new(
+                self.session
+                    .pool
+                    .begin_with_config(Some(isolation), Some(access))
+                    .await?,
+            );
+            *active = Arc::downgrade(&tx);
+            tx
+        };
+
+        let result = operation.await;
+        let tx = Arc::try_unwrap(tx)
+            .map_err(|_| anyhow::anyhow!("Transaction still in use by a database operation"))?;
+        match result {
+            Ok(()) => tx.commit().await?,
+            Err(error) => {
+                tx.rollback().await?;
+                return Err(error);
+            }
         }
-        *transaction = Some(self.session.pool.begin().await?);
-        Ok(())
-    }
-
-    async fn commit(&self) -> Result<()> {
-        let mut transaction = self.session.transaction.lock().await;
-        let tx = transaction
-            .take()
-            .ok_or_else(|| anyhow::anyhow!("No transaction to commit"))?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    async fn rollback(&self) -> Result<()> {
-        let mut transaction = self.session.transaction.lock().await;
-        let tx = transaction
-            .take()
-            .ok_or_else(|| anyhow::anyhow!("No transaction to roll back"))?;
-        tx.rollback().await?;
         Ok(())
     }
 }

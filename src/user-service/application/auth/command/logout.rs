@@ -16,15 +16,21 @@ pub struct LogoutHandler {
 impl CommandHandler<()> for LogoutHandler {
     type Output = ();
     async fn handle(&self, _: ()) -> Result<()> {
-        let Some(identity) = self.identity_provider.get_identity()? else {
-            return Ok(());
-        };
-        self.tx.begin().await?;
-        self.session_repo
-            .revoke(identity.session_id, identity.user_id)
+        let identity = self
+            .tx
+            .read_write(async {
+                let Some(identity) = self.identity_provider.get_identity()? else {
+                    return Ok(None);
+                };
+                self.session_repo
+                    .revoke(identity.session_id, identity.user_id)
+                    .await?;
+                Ok(Some(identity))
+            })
             .await?;
-        self.tx.commit().await?;
-        tracing::info!(user_id = %identity.user_id, "Signed out");
+        if let Some(identity) = identity {
+            tracing::info!(user_id = %identity.user_id, "Signed out");
+        }
         Ok(())
     }
 }

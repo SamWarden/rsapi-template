@@ -23,11 +23,14 @@ impl CommandHandler<Registration> for CreateUserHandler {
     type Output = AuthResult;
     async fn handle(&self, input: Registration) -> Result<AuthResult> {
         let input = prepare_registration(input, self.password_hasher.as_ref()).await?;
-        self.tx.begin().await?;
-        let user = self.user_service.create(input).await?;
-        let auth = start_session(user.id, self.jwt.as_ref(), self.session_repo.as_ref()).await?;
-        self.tx.commit().await?;
-        tracing::info!(user_id = %user.id, "User registered");
+        let auth = self
+            .tx
+            .read_write(async {
+                let user = self.user_service.create(input).await?;
+                start_session(user.id, self.jwt.as_ref(), self.session_repo.as_ref()).await
+            })
+            .await?;
+        tracing::info!(user_id = %auth.identity.user_id, "User registered");
         Ok(auth)
     }
 }

@@ -235,7 +235,8 @@ pass it to `UserAccessControl` or `AdminAccessControl` and read the caller's
 ID directly from `identity.user_id`. Each `ensure_can_*` method returns
 `Result<()>`. Both access controls use `UserGateway` to check the session and
 account in a single query that selects only the administrator membership flag.
-Profile updates check permissions before starting a transaction.
+Each protected handler resolves the identity and checks permissions inside
+the same transaction as the operation it authorizes.
 
 Each request gets its own `DbSession`. Froodi shares it between the transaction
 manager and two SeaORM `ConnectionTrait` adapters. Inject `TransactionalConnection`
@@ -243,10 +244,15 @@ into repositories to require an active transaction for every statement. Inject
 `ReadConnection` into readers to use the current transaction when present and
 the pool otherwise. Both adapters select the connection at execution time.
 
-Call `tx.begin().await?` before writing and `tx.commit().await?` after all
-operations succeed. Use `tx.rollback().await?` to discard changes explicitly.
-SeaORM rolls back any unfinished transaction when the request session is
-dropped, including on errors and cancellation.
+Wrap command logic in `tx.read_write(async { ... }).await` (PostgreSQL
+`READ WRITE`, `READ COMMITTED`). Use `tx.read_only(async { ... }).await` for
+queries (`READ ONLY`, `REPEATABLE READ`). A query sees a single snapshot
+across the permission check, pagination count and results.
+
+Both methods commit on `Ok` and await rollback on `Err`. Log successful
+changes after the method returns. A request can run successive transactions
+but cannot nest them. The transaction future owns the transaction, so
+cancellation lets SeaORM roll it back even if the request remains alive.
 
 The `interface` module defines traits for handlers, authentication and transactions.
 Repository, reader and gateway traits live in `interface/repo`, `interface/reader`
