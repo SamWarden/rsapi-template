@@ -1,6 +1,6 @@
 use super::{Status, User};
 use crate::domain::errors::{Error, Result};
-use crate::interface::repo::user::UserRepo;
+use crate::interface::{password_hasher::PasswordHasher, repo::user::UserRepo};
 use std::sync::Arc;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -21,6 +21,7 @@ pub struct ProfileUpdate {
 
 pub struct UserService {
     pub user_repo: Arc<dyn UserRepo>,
+    pub password_hasher: Arc<dyn PasswordHasher>,
 }
 
 impl UserService {
@@ -33,6 +34,17 @@ impl UserService {
         email_address::EmailAddress::parse_with_options(email, options)
             .map_err(|_| Error::InvalidEmail)?;
         Ok(email.to_owned())
+    }
+
+    pub async fn hash_new_password(&self, password: String) -> Result<String> {
+        if password.chars().count() < 10 {
+            return Err(Error::WeakPassword);
+        }
+        self.password_hasher.hash(password).await
+    }
+
+    pub async fn verify_password(&self, password: String, password_hash: String) -> Result<()> {
+        self.password_hasher.verify(password, password_hash).await
     }
 
     pub async fn create(&self, input: NewUser) -> Result<User> {

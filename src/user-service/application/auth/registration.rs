@@ -2,15 +2,15 @@ use crate::{
     application::user::dto::Registration,
     domain::{
         errors::Result,
-        user::{NewUser, PasswordService},
+        user::{NewUser, UserService},
     },
 };
 
 pub(crate) async fn prepare_registration(
     input: Registration,
-    password_service: &PasswordService,
+    user_service: &UserService,
 ) -> Result<NewUser> {
-    let password_hash = password_service.hash_new_password(input.password).await?;
+    let password_hash = user_service.hash_new_password(input.password).await?;
     Ok(NewUser {
         email: input.email,
         username: input.username,

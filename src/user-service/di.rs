@@ -16,7 +16,7 @@ registry! {
             admin::access_control::AdminAccessControl, auth::AuthService,
             user::access_control::UserAccessControl,
         },
-        domain::{admin::AdminService, user::{PasswordService, UserService}},
+        domain::{admin::AdminService, user::UserService},
         infra::{
             db::{
                 Admins, DbSession, ReadConnection, SeaOrmAdminReader, SeaOrmUserGateway,
@@ -42,7 +42,6 @@ registry! {
             },
         ),
         provide(|| Ok(ArgonPasswords { semaphore: Arc::new(Semaphore::new(4)) })),
-        provide(|Inject(password_hasher): Inject<ArgonPasswords>| Ok(PasswordService { password_hasher })),
     ],
     scope(Request) [
         provide(|Inject(pool)| async move { Ok(DbSession::new(pool)) }),
@@ -68,17 +67,19 @@ registry! {
             let access_token = crate::presentation::api::access_token(&parts.headers);
             Ok(JwtIdentityProvider { jwt, access_token })
         }),
-        provide(|Inject(user_repo): Inject<Users>| async move {
-            Ok(UserService { user_repo })
+        provide(|
+            Inject(user_repo): Inject<Users>,
+            Inject(password_hasher): Inject<ArgonPasswords>,
+        | async move {
+            Ok(UserService { user_repo, password_hasher })
         }),
         provide(|
             Inject(user_reader): Inject<SeaOrmUserReader>,
-            Inject(password_service),
             Inject(user_service): Inject<UserService>,
             Inject(jwt): Inject<HmacJwtManager>,
             Inject(session_repo): Inject<Sessions>,
         | async move {
-            Ok(AuthService { user_reader, password_service, user_service, jwt, session_repo })
+            Ok(AuthService { user_reader, user_service, jwt, session_repo })
         }),
         provide(|Inject(user_service), Inject(admin_repo): Inject<Admins>| async move {
             Ok(AdminService { user_service, admin_repo })
@@ -115,16 +116,15 @@ registry! {
         infra::{
             db::{SeaOrmAdminReader, SeaOrmUserReader, Sessions, tx_manager::SeaOrmTxManager},
             identity_provider::JwtIdentityProvider,
-            jwt_manager::HmacJwtManager,
         },
     };
     scope(Request) [
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
             Inject(admin_service): Inject<AdminService>,
-            Inject(password_service),
+            Inject(user_service): Inject<UserService>,
         | async move {
-            Ok(InitializeHandler { tx, admin_service, password_service })
+            Ok(InitializeHandler { tx, admin_service, user_service })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
@@ -155,27 +155,24 @@ registry! {
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
-            Inject(user_service): Inject<UserService>,
-            Inject(jwt): Inject<HmacJwtManager>,
-            Inject(session_repo): Inject<Sessions>,
+            Inject(auth_service),
         | async move {
-            Ok(RefreshHandler { tx, user_service, jwt, session_repo })
+            Ok(RefreshHandler { tx, auth_service })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
             Inject(auth_service),
-            Inject(password_service),
+            Inject(user_service): Inject<UserService>,
         | async move {
-            Ok(SignupUserHandler { tx, auth_service, password_service })
+            Ok(SignupUserHandler { tx, auth_service, user_service })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
             Inject(identity_provider): Inject<JwtIdentityProvider>,
             Inject(access_control),
             Inject(user_service): Inject<UserService>,
-            Inject(password_service),
         | async move {
-            Ok(CreateUserHandler { tx, identity_provider, access_control, user_service, password_service })
+            Ok(CreateUserHandler { tx, identity_provider, access_control, user_service })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,

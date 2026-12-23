@@ -5,7 +5,7 @@ use crate::{
     },
     domain::{
         errors::{Error, Result},
-        user::{PasswordService, UserService},
+        user::UserService,
     },
     interface::{
         handler::CommandHandler, identity_provider::IdentityProvider, tx_manager::TxManager,
@@ -26,7 +26,6 @@ pub struct CreateUserHandler {
     pub identity_provider: Arc<dyn IdentityProvider>,
     pub access_control: Arc<UserAccessControl>,
     pub user_service: Arc<UserService>,
-    pub password_service: Arc<PasswordService>,
 }
 
 impl CommandHandler<Registration> for CreateUserHandler {
@@ -42,7 +41,7 @@ impl CommandHandler<Registration> for CreateUserHandler {
             .tx
             .read_write(async {
                 self.access_control.ensure_can_create_user(identity).await?;
-                let input = prepare_registration(input, &self.password_service).await?;
+                let input = prepare_registration(input, &self.user_service).await?;
                 self.user_service.create(input).await
             })
             .await?;
