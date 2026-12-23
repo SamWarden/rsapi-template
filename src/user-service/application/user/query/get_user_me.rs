@@ -1,6 +1,9 @@
 use crate::{
     application::user::access_control::UserAccessControl,
-    domain::{errors::Result, user::User},
+    domain::{
+        errors::{Error, Result},
+        user::User,
+    },
     interface::{
         handler::QueryHandler, identity_provider::IdentityProvider, reader::user::UserReader,
     },
@@ -19,11 +22,13 @@ impl QueryHandler<GetUserMe> for GetUserMeHandler {
     type Output = User;
 
     async fn handle(&self, _: GetUserMe) -> Result<User> {
-        let identity = self.identity_provider.get_identity()?;
-        let user_id = self
-            .access_control
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+        self.access_control
             .ensure_can_read_own_profile(identity)
             .await?;
-        self.user_reader.get(user_id).await
+        self.user_reader.get(identity.user_id).await
     }
 }

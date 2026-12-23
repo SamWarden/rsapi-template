@@ -10,8 +10,7 @@ pub struct AdminAccessControl {
 }
 
 impl AdminAccessControl {
-    pub async fn ensure_can_read_admins(&self, identity: Option<Identity>) -> Result<()> {
-        require_admin(self.user_gateway.as_ref(), identity).await?;
-        Ok(())
+    pub async fn ensure_can_read_admins(&self, identity: Identity) -> Result<()> {
+        require_admin(self.user_gateway.as_ref(), identity).await
     }
 }

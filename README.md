@@ -230,10 +230,12 @@ JWT manager and password hasher live for the lifetime of the application.
 Froodi supplies Axum request parts when constructing `JwtIdentityProvider`.
 The provider's only method, `get_identity()`, verifies the access JWT and
 returns its user and session IDs. A missing cookie yields no identity.
-Protected handlers pass this identity to an action-specific method on
-`UserAccessControl` or `AdminAccessControl`. Both use `UserGateway` to check
-the session and account in a single query that selects only the administrator
-membership flag. Profile updates check permissions before starting a transaction.
+Protected handlers return HTTP 401 if the identity is missing. Otherwise they
+pass it to `UserAccessControl` or `AdminAccessControl` and read the caller's
+ID directly from `identity.user_id`. Each `ensure_can_*` method returns
+`Result<()>`. Both access controls use `UserGateway` to check the session and
+account in a single query that selects only the administrator membership flag.
+Profile updates check permissions before starting a transaction.
 
 Each request gets its own `DbSession`. Froodi shares it between the transaction
 manager and two SeaORM `ConnectionTrait` adapters. Inject `TransactionalConnection`

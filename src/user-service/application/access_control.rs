@@ -14,14 +14,10 @@ pub(super) async fn require_active_user(
         .ok_or(Error::Unauthorized)
 }
 
-pub(super) async fn require_admin(
-    gateway: &dyn UserGateway,
-    identity: Option<Identity>,
-) -> Result<Identity> {
-    let identity = identity.ok_or(Error::Unauthorized)?;
+pub(super) async fn require_admin(gateway: &dyn UserGateway, identity: Identity) -> Result<()> {
     let access = require_active_user(gateway, identity).await?;
     if !access.is_admin {
         return Err(Error::Forbidden);
     }
-    Ok(identity)
+    Ok(())
 }

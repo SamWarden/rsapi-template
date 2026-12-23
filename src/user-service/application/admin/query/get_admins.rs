@@ -1,7 +1,7 @@
 use crate::{
     application::admin::access_control::AdminAccessControl,
     application::user::dto::{Filters, Page},
-    domain::errors::Result,
+    domain::errors::{Error, Result},
     interface::{
         handler::QueryHandler, identity_provider::IdentityProvider, reader::admin::AdminReader,
     },
@@ -17,7 +17,10 @@ pub struct ListAdminsHandler {
 impl QueryHandler<Filters> for ListAdminsHandler {
     type Output = Page;
     async fn handle(&self, filters: Filters) -> Result<Page> {
-        let identity = self.identity_provider.get_identity()?;
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
         self.access_control.ensure_can_read_admins(identity).await?;
         filters.validate_pagination()?;
         self.admin_reader.list(filters).await

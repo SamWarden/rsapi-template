@@ -1,6 +1,9 @@
 use crate::{
     application::user::access_control::UserAccessControl,
-    domain::{errors::Result, user::UserService},
+    domain::{
+        errors::{Error, Result},
+        user::UserService,
+    },
     interface::{
         handler::CommandHandler, identity_provider::IdentityProvider, repo::session::SessionRepo,
         tx_manager::TxManager,
@@ -25,9 +28,11 @@ impl CommandHandler<DeactivateUser> for DeactivateUserHandler {
     type Output = ();
 
     async fn handle(&self, command: DeactivateUser) -> Result<()> {
-        let identity = self.identity_provider.get_identity()?;
-        let actor_id = self
-            .access_control
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+        self.access_control
             .ensure_can_deactivate_user(identity, command.user_id)
             .await?;
 
@@ -35,7 +40,12 @@ impl CommandHandler<DeactivateUser> for DeactivateUserHandler {
         self.user_service.deactivate_user(command.user_id).await?;
         self.session_repo.revoke_all(command.user_id).await?;
         self.tx.commit().await?;
-        tracing::info!(user_id = %command.user_id, actor = %actor_id, active = false, "User deactivated");
+        tracing::info!(
+            user_id = %command.user_id,
+            actor = %identity.user_id,
+            active = false,
+            "User deactivated"
+        );
         Ok(())
     }
 }
