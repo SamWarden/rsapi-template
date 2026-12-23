@@ -28,6 +28,15 @@ pub fn tests(suite: &mut Suite) {
         },
     );
 
+    suite.test("rejects_invalid_email", |client| async move {
+        let mut credentials = user_data().credentials();
+        credentials["email"] = json!("invalid");
+
+        let response = client.post(PATH).json(credentials).await;
+
+        assert_error_response(&response, 422, ErrorCode::InvalidEmail);
+    });
+
     suite.test("rejects_wrong_password", |client| async move {
         let user = create_user(&client).await;
         let mut credentials = user.data.credentials();

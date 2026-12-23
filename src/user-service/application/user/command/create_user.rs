@@ -5,11 +5,10 @@ use crate::{
     },
     domain::{
         errors::{Error, Result},
-        user::UserService,
+        user::{PasswordService, UserService},
     },
     interface::{
-        handler::CommandHandler, identity_provider::IdentityProvider,
-        password_hasher::PasswordHasher, tx_manager::TxManager,
+        handler::CommandHandler, identity_provider::IdentityProvider, tx_manager::TxManager,
     },
 };
 use serde::Serialize;
@@ -27,7 +26,7 @@ pub struct CreateUserHandler {
     pub identity_provider: Arc<dyn IdentityProvider>,
     pub access_control: Arc<UserAccessControl>,
     pub user_service: Arc<UserService>,
-    pub password_hasher: Arc<dyn PasswordHasher>,
+    pub password_service: Arc<PasswordService>,
 }
 
 impl CommandHandler<Registration> for CreateUserHandler {
@@ -43,7 +42,7 @@ impl CommandHandler<Registration> for CreateUserHandler {
             .tx
             .read_write(async {
                 self.access_control.ensure_can_create_user(identity).await?;
-                let input = prepare_registration(input, self.password_hasher.as_ref()).await?;
+                let input = prepare_registration(input, &self.password_service).await?;
                 self.user_service.create(input).await
             })
             .await?;

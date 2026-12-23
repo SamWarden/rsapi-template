@@ -1,10 +1,11 @@
 use crate::{
     checkers::{assert_error_response, assert_response, assert_session_cookies},
     dto::ErrorCode,
-    fixtures::Suite,
+    fixtures::{Client, Suite},
     generators::{create_user, user_data},
     responses::{email_already_exists, session_response, username_already_exists},
 };
+use sea_orm::{ConnectionTrait, DatabaseConnection};
 use serde_json::json;
 
 const PATH: &str = "/api/v1/auth/email/signup";
@@ -16,6 +17,30 @@ pub fn tests(suite: &mut Suite) {
         assert_response(&response, 201, session_response());
         assert_session_cookies(&response);
     });
+
+    suite.container_test(
+        "rolls_back_user_when_session_insert_fails",
+        |app| async move {
+            let db = app.get::<DatabaseConnection>().await.unwrap();
+            let client = Client::new(app);
+            let data = user_data();
+            db.execute_unprepared(
+                "ALTER TABLE sessions ADD CONSTRAINT reject_session CHECK (false)",
+            )
+            .await
+            .unwrap();
+
+            let response = client.post(PATH).json(&data).await;
+
+            assert_error_response(&response, 500, ErrorCode::InternalError);
+            assert!(response.cookies.is_empty());
+            db.execute_unprepared("ALTER TABLE sessions DROP CONSTRAINT reject_session")
+                .await
+                .unwrap();
+            let retry = client.post(PATH).json(data).await;
+            assert_response(&retry, 201, session_response());
+        },
+    );
 
     suite.test("requires_first_name", |client| async move {
         let mut data = json!(user_data());

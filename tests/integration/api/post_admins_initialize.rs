@@ -18,6 +18,15 @@ pub fn tests(suite: &mut Suite) {
         assert!(response.cookies.is_empty());
     });
 
+    suite.test("rejects_weak_password", |client| async move {
+        let mut data = user_data();
+        data.password = "я".repeat(9);
+
+        let response = client.post(PATH).json(data).await;
+
+        assert_error_response(&response, 422, ErrorCode::WeakPassword);
+    });
+
     suite.test("requires_first_name", |client| async move {
         let mut data = json!(user_data());
         data.as_object_mut().unwrap().remove("first_name");

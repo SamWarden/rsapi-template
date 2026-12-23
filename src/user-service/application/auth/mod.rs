@@ -1,8 +1,8 @@
 pub mod command;
 mod dto;
 mod registration;
-mod session;
+mod service;
 
 pub use dto::{AuthResult, Identity};
 pub(crate) use registration::prepare_registration;
-pub(crate) use session::start_session;
+pub use service::AuthService;

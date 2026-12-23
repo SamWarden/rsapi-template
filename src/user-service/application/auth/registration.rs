@@ -1,20 +1,16 @@
 use crate::{
     application::user::dto::Registration,
     domain::{
-        errors::{Error, Result},
-        user::NewUser,
+        errors::Result,
+        user::{NewUser, PasswordService},
     },
-    interface::password_hasher::PasswordHasher,
 };
 
 pub(crate) async fn prepare_registration(
     input: Registration,
-    password_hasher: &dyn PasswordHasher,
+    password_service: &PasswordService,
 ) -> Result<NewUser> {
-    if input.password.chars().count() < 10 {
-        return Err(Error::WeakPassword);
-    }
-    let password_hash = password_hasher.hash(input.password).await?;
+    let password_hash = password_service.hash_new_password(input.password).await?;
     Ok(NewUser {
         email: input.email,
         username: input.username,
