@@ -1,8 +1,10 @@
 use super::{Status, User};
-use crate::domain::errors::{Error, Result};
-use crate::interface::{password_hasher::PasswordHasher, repo::user::UserRepo};
+use crate::domain::{
+    errors::{Error, Result},
+    id::IdGenerator,
+};
+use crate::interface::{clock::Clock, password_hasher::PasswordHasher, repo::user::UserRepo};
 use std::sync::Arc;
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub struct NewUser {
@@ -20,6 +22,8 @@ pub struct ProfileUpdate {
 }
 
 pub struct UserService {
+    pub clock: Arc<dyn Clock>,
+    pub ids: Arc<IdGenerator>,
     pub user_repo: Arc<dyn UserRepo>,
     pub password_hasher: Arc<dyn PasswordHasher>,
 }
@@ -43,9 +47,9 @@ impl UserService {
     pub async fn create(&self, input: NewUser) -> Result<User> {
         let password_hash = self.hash_new_password(input.password).await?;
         self.ensure_username_available(&input.username).await?;
-        let now = OffsetDateTime::now_utc();
+        let now = self.clock.now();
         let user = User {
-            id: Uuid::now_v7(),
+            id: self.ids.generate(now),
             email: Self::email(&input.email)?,
             username: input.username,
             first_name: Self::name(input.first_name)?,
@@ -70,7 +74,7 @@ impl UserService {
             user.first_name = Self::name(name)?;
         }
         user.last_name = input.last_name.map(Self::name).transpose()?;
-        user.updated_at = OffsetDateTime::now_utc();
+        user.updated_at = self.clock.now();
         self.user_repo.update(&user).await?;
         Ok(user)
     }
@@ -102,7 +106,7 @@ impl UserService {
         let mut user = self.user_repo.acquire(user_id).await?;
         if user.status != status {
             user.status = status;
-            user.updated_at = OffsetDateTime::now_utc();
+            user.updated_at = self.clock.now();
             self.user_repo.update(&user).await?;
         }
         Ok(())

@@ -7,6 +7,8 @@ use crate::{
 };
 use sea_orm::{ConnectionTrait, DatabaseConnection};
 use serde_json::json;
+use time::{Duration, OffsetDateTime};
+use user_service::infra::clock::UtcClock;
 
 const PATH: &str = "/api/v1/auth/email/signup";
 
@@ -39,6 +41,22 @@ pub fn tests(suite: &mut Suite) {
                 .unwrap();
             let retry = client.post(PATH).json(data).await;
             assert_response(&retry, 201, session_response());
+        },
+    );
+
+    suite.container_test(
+        "timestamps_both_ids_with_the_application_clock",
+        |app| async move {
+            let clock = app.get::<UtcClock>().await.unwrap();
+            let client = Client::new(app);
+            clock.set_time(OffsetDateTime::UNIX_EPOCH + Duration::DAY);
+
+            let user = create_user(&client).await;
+
+            for id in [user.id, user.session_id] {
+                assert_eq!(id.get_timestamp().unwrap().to_unix(), (86_400, 0));
+            }
+            assert!(user.id < user.session_id);
         },
     );
 

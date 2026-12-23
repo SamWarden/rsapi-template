@@ -16,8 +16,9 @@ registry! {
             admin::access_control::AdminAccessControl, auth::AuthService,
             user::access_control::UserAccessControl,
         },
-        domain::{admin::AdminService, user::UserService},
+        domain::{admin::AdminService, id::IdGenerator, user::UserService},
         infra::{
+            clock::UtcClock,
             db::{
                 Admins, DbSession, ReadConnection, SeaOrmAdminReader, SeaOrmUserGateway,
                 SeaOrmUserReader, Sessions, TransactionalConnection, Users, tx_manager::SeaOrmTxManager,
@@ -30,7 +31,11 @@ registry! {
     scope(App) [
         provide(instance(config)),
         provide(|Inject(config): Inject<Config>| Ok(config.http.clone())),
-        provide(|Inject(config): Inject<Config>| Ok(HmacJwtManager::new(&config.jwt))),
+        provide(|| Ok(UtcClock::default())),
+        provide(|| Ok(IdGenerator::default())),
+        provide(|Inject(config): Inject<Config>, Inject(clock): Inject<UtcClock>| {
+            Ok(HmacJwtManager::new(&config.jwt, clock))
+        }),
         provide(
             |Inject(config): Inject<Config>| async move {
                 Ok(config.database.connect().await?)
@@ -50,10 +55,14 @@ registry! {
         provide(|Inject(session)| async move { Ok(ReadConnection::new(session)) }),
         provide(|Inject(db)| async move { Ok(Users { db }) }),
         provide(|Inject(db)| async move { Ok(Admins { db }) }),
-        provide(|Inject(db)| async move { Ok(Sessions { db }) }),
+        provide(|Inject(db), Inject(clock): Inject<UtcClock>| async move {
+            Ok(Sessions { db, clock })
+        }),
         provide(|Inject(db)| async move { Ok(SeaOrmUserReader { db }) }),
         provide(|Inject(db)| async move { Ok(SeaOrmAdminReader { db }) }),
-        provide(|Inject(db)| async move { Ok(SeaOrmUserGateway { db }) }),
+        provide(|Inject(db), Inject(clock): Inject<UtcClock>| async move {
+            Ok(SeaOrmUserGateway { db, clock })
+        }),
         provide(|Inject(user_gateway): Inject<SeaOrmUserGateway>| async move {
             Ok(AdminAccessControl { user_gateway })
         }),
@@ -68,18 +77,22 @@ registry! {
             Ok(JwtIdentityProvider { jwt, access_token })
         }),
         provide(|
+            Inject(clock): Inject<UtcClock>,
+            Inject(ids),
             Inject(user_repo): Inject<Users>,
             Inject(password_hasher): Inject<ArgonPasswords>,
         | async move {
-            Ok(UserService { user_repo, password_hasher })
+            Ok(UserService { clock, ids, user_repo, password_hasher })
         }),
         provide(|
+            Inject(clock): Inject<UtcClock>,
+            Inject(ids),
             Inject(user_reader): Inject<SeaOrmUserReader>,
             Inject(user_service): Inject<UserService>,
             Inject(jwt): Inject<HmacJwtManager>,
             Inject(session_repo): Inject<Sessions>,
         | async move {
-            Ok(AuthService { user_reader, user_service, jwt, session_repo })
+            Ok(AuthService { clock, ids, user_reader, user_service, jwt, session_repo })
         }),
         provide(|Inject(user_service), Inject(admin_repo): Inject<Admins>| async move {
             Ok(AdminService { user_service, admin_repo })

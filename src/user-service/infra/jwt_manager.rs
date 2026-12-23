@@ -4,13 +4,14 @@ use crate::{
         errors::{Error, Result},
         session::Session,
     },
-    interface::jwt_manager::JwtManager,
+    interface::{clock::Clock, jwt_manager::JwtManager},
 };
 use anyhow::ensure;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -69,6 +70,7 @@ impl JwtConfig {
 
 #[derive(Clone)]
 pub struct HmacJwtManager {
+    clock: Arc<dyn Clock>,
     access_ttl: Duration,
     refresh_ttl: Duration,
     signing: EncodingKey,
@@ -76,9 +78,10 @@ pub struct HmacJwtManager {
 }
 
 impl HmacJwtManager {
-    pub fn new(config: &JwtConfig) -> Self {
+    pub fn new(config: &JwtConfig, clock: Arc<dyn Clock>) -> Self {
         let bytes = config.secret.expose_secret().as_bytes();
         Self {
+            clock,
             access_ttl: config.access_ttl,
             refresh_ttl: config.refresh_ttl,
             signing: EncodingKey::from_secret(bytes),
@@ -89,7 +92,7 @@ impl HmacJwtManager {
 
 impl JwtManager for HmacJwtManager {
     fn issue(&self, identity: Identity) -> Result<(AuthResult, Session)> {
-        let now = OffsetDateTime::now_utc();
+        let now = self.clock.now();
         let expires_at = now + self.refresh_ttl;
         let access_token = self.sign(identity, Kind::Access, now + self.access_ttl)?;
         let refresh_token = self.sign(identity, Kind::Refresh, expires_at)?;
@@ -141,11 +144,12 @@ impl HmacJwtManager {
 
     fn verify(&self, token: &str, expected: Kind) -> Result<Identity> {
         let mut validation = Validation::new(Algorithm::HS256);
-        validation.leeway = 0;
+        // jsonwebtoken uses wall time. Check the required exp claim against our clock below.
+        validation.validate_exp = false;
         let claims = decode::<Claims>(token, &self.verification, &validation)
             .map_err(|_| Error::Unauthorized)?
             .claims;
-        if claims.kind != expected || claims.exp <= OffsetDateTime::now_utc().unix_timestamp() {
+        if claims.kind != expected || claims.exp <= self.clock.now().unix_timestamp() {
             return Err(Error::Unauthorized);
         }
         Ok(Identity {

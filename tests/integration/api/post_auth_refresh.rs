@@ -5,6 +5,8 @@ use crate::{
     generators::{create_user, expire_session},
     responses::{refreshed_session_response, user_response},
 };
+use time::{Duration, OffsetDateTime};
+use user_service::infra::clock::UtcClock;
 
 const PATH: &str = "/api/v1/auth/refresh";
 
@@ -43,6 +45,31 @@ pub fn tests(suite: &mut Suite) {
             assert_response(&me, 200, user_response(&user));
         },
     );
+
+    suite.container_test("refreshes_after_access_expires", |app| async move {
+        let clock = app.get::<UtcClock>().await.unwrap();
+        let client = Client::new(app);
+        let start = OffsetDateTime::UNIX_EPOCH + Duration::DAY;
+        clock.set_time(start);
+        let user = create_user(&client).await;
+        clock.set_time(start + Duration::minutes(90));
+        let me = client
+            .get("/api/v1/users/me")
+            .cookie(&user.access)
+            .send()
+            .await;
+        assert_error_response(&me, 401, ErrorCode::Unauthorized);
+
+        let response = client.post(PATH).cookie(&user.refresh).send().await;
+
+        assert_response(&response, 200, refreshed_session_response(&user));
+        let me = client
+            .get("/api/v1/users/me")
+            .cookie(&response.access())
+            .send()
+            .await;
+        assert_response(&me, 200, user_response(&user));
+    });
 
     suite.test("rejects_previous_token_immediately", |client| async move {
         let user = create_user(&client).await;

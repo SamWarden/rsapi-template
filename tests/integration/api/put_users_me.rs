@@ -6,6 +6,8 @@ use crate::{
     responses::{user_response, username_already_exists},
 };
 use serde_json::json;
+use time::{Duration, OffsetDateTime};
+use user_service::infra::clock::UtcClock;
 
 const PATH: &str = "/api/v1/users/me";
 
@@ -16,6 +18,27 @@ pub fn tests(suite: &mut Suite) {
         let response = client.put(PATH).json(json!({"first_name":"Ann"})).await;
 
         assert_error_response(&response, 401, ErrorCode::Unauthorized);
+    });
+
+    suite.container_test("preserves_creation_time_on_update", |app| async move {
+        let clock = app.get::<UtcClock>().await.unwrap();
+        let client = Client::new(app);
+        let start = OffsetDateTime::UNIX_EPOCH + Duration::DAY;
+        clock.set_time(start);
+        let user = create_user(&client).await;
+        clock.set_time(start + Duration::MINUTE);
+
+        let response = client
+            .put(PATH)
+            .cookie(&user.access)
+            .json(json!({"last_name":"Byron"}))
+            .await;
+
+        let mut expected = user_response(&user);
+        expected["last_name"] = json!("Byron");
+        expected["created_at"] = json!("1970-01-02T00:00:00Z");
+        expected["updated_at"] = json!("1970-01-02T00:01:00Z");
+        assert_response(&response, 200, expected);
     });
 
     suite.test(

@@ -1,9 +1,13 @@
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde_json::Value;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+use time::OffsetDateTime;
 use user_service::{
     application::auth::Identity,
-    infra::jwt_manager::{HmacJwtManager, JwtConfig},
+    infra::{
+        clock::UtcClock,
+        jwt_manager::{HmacJwtManager, JwtConfig},
+    },
     interface::jwt_manager::JwtManager,
 };
 use uuid::Uuid;
@@ -18,7 +22,7 @@ fn tokens_contain_only_identity_and_token_metadata() {
         Duration::from_secs(86400),
     )
     .unwrap();
-    let jwt = HmacJwtManager::new(&config);
+    let jwt = HmacJwtManager::new(&config, Arc::new(UtcClock::default()));
     let identity = Identity {
         user_id: Uuid::new_v4(),
         session_id: Uuid::new_v4(),
@@ -39,4 +43,33 @@ fn tokens_contain_only_identity_and_token_metadata() {
         assert_eq!(claims["session_id"], identity.session_id.to_string());
         assert_eq!(claims.as_object().unwrap().len(), 5);
     }
+}
+
+#[test]
+fn tokens_expire_at_the_exact_clock_deadline() {
+    let clock = Arc::new(UtcClock::default());
+    let start = OffsetDateTime::UNIX_EPOCH;
+    clock.set_time(start);
+    let config = JwtConfig::new(
+        Uuid::new_v4().to_string().into(),
+        Duration::from_secs(60),
+        Duration::from_secs(120),
+    )
+    .unwrap();
+    let jwt = HmacJwtManager::new(&config, clock.clone());
+    let identity = Identity {
+        user_id: Uuid::new_v4(),
+        session_id: Uuid::new_v4(),
+    };
+
+    let (tokens, session) = jwt.issue(identity).unwrap();
+
+    assert_eq!(session.expires_at, start + time::Duration::minutes(2));
+    clock.set_time(start + time::Duration::seconds(59));
+    assert!(jwt.access(&tokens.access_token).is_ok());
+    clock.set_time(start + time::Duration::seconds(60));
+    assert!(jwt.access(&tokens.access_token).is_err());
+    assert!(jwt.refresh(&tokens.refresh_token).is_ok());
+    clock.set_time(session.expires_at);
+    assert!(jwt.refresh(&tokens.refresh_token).is_err());
 }

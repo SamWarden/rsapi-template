@@ -6,13 +6,17 @@ use crate::{
         converters::user::status,
         schema::{admin, session, user},
     },
-    interface::gateway::user::{UserAccess, UserGateway},
+    interface::{
+        clock::Clock,
+        gateway::user::{UserAccess, UserGateway},
+    },
 };
 use async_trait::async_trait;
 use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
 use std::sync::Arc;
 
 pub struct SeaOrmUserGateway {
+    pub clock: Arc<dyn Clock>,
     pub db: Arc<ReadConnection>,
 }
 
@@ -24,7 +28,7 @@ impl UserGateway for SeaOrmUserGateway {
             .join_rev(JoinType::LeftJoin, admin::Relation::User.def())
             .filter(user::Column::Status.eq(status(Status::Active)))
             .filter(session::Column::Id.eq(identity.session_id))
-            .filter(session::unexpired())
+            .filter(session::unexpired(self.clock.now()))
             .select_only()
             .expr(admin::Column::UserId.is_not_null())
             .into_tuple::<bool>()

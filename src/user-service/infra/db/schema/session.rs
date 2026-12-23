@@ -1,4 +1,4 @@
-use sea_orm::{entity::prelude::*, sea_query::ExprTrait};
+use sea_orm::entity::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
 #[sea_orm(table_name = "sessions")]
@@ -22,6 +22,6 @@ pub enum Relation {
 
 impl ActiveModelBehavior for ActiveModel {}
 
-pub fn unexpired() -> Expr {
-    Column::ExpiresAt.into_expr().gt(Expr::current_timestamp())
+pub fn unexpired(now: TimeDateTimeWithTimeZone) -> Expr {
+    Column::ExpiresAt.gt(now)
 }

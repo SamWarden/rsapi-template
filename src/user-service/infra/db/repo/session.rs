@@ -7,7 +7,7 @@ use crate::{
         TransactionalConnection,
         schema::session::{ActiveModel, Column, Entity, unexpired},
     },
-    interface::repo::session::SessionRepo,
+    interface::{clock::Clock, repo::session::SessionRepo},
 };
 use async_trait::async_trait;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::Expr};
@@ -15,6 +15,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub struct Sessions {
+    pub clock: Arc<dyn Clock>,
     pub db: Arc<TransactionalConnection>,
 }
 
@@ -39,7 +40,7 @@ impl SessionRepo for Sessions {
             .filter(Column::Id.eq(session.id))
             .filter(Column::UserId.eq(session.user_id))
             .filter(Column::RefreshHash.eq(previous_hash))
-            .filter(unexpired())
+            .filter(unexpired(self.clock.now()))
             .exec(self.db.as_ref())
             .await?;
         if update.rows_affected != 1 {

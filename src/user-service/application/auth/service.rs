@@ -2,14 +2,19 @@ use super::{AuthResult, Identity};
 use crate::{
     domain::{
         errors::Result,
+        id::IdGenerator,
         user::{NewUser, UserService},
     },
-    interface::{jwt_manager::JwtManager, reader::user::UserReader, repo::session::SessionRepo},
+    interface::{
+        clock::Clock, jwt_manager::JwtManager, reader::user::UserReader, repo::session::SessionRepo,
+    },
 };
 use std::sync::Arc;
 use uuid::Uuid;
 
 pub struct AuthService {
+    pub clock: Arc<dyn Clock>,
+    pub ids: Arc<IdGenerator>,
     pub user_reader: Arc<dyn UserReader>,
     pub user_service: Arc<UserService>,
     pub jwt: Arc<dyn JwtManager>,
@@ -45,7 +50,7 @@ impl AuthService {
     async fn start_session(&self, user_id: Uuid) -> Result<AuthResult> {
         let (tokens, session) = self.jwt.issue(Identity {
             user_id,
-            session_id: Uuid::now_v7(),
+            session_id: self.ids.generate(self.clock.now()),
         })?;
         self.session_repo.create(session).await?;
         Ok(tokens)
