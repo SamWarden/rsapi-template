@@ -1,7 +1,7 @@
 use crate::{
     checkers::{assert_error_response, assert_response},
     dto::ErrorCode,
-    fixtures::Suite,
+    fixtures::{Client, Suite},
     generators::create_user,
     responses::{user_response, username_already_exists},
 };
@@ -10,7 +10,9 @@ use serde_json::json;
 const PATH: &str = "/api/v1/users/me";
 
 pub fn tests(suite: &mut Suite) {
-    suite.test("requires_authentication", |client| async move {
+    suite.container_test("rejects_missing_token_before_db", |app| async move {
+        let client = Client::with_closed_pool(app).await;
+
         let response = client.put(PATH).json(json!({"first_name":"Ann"})).await;
 
         assert_error_response(&response, 401, ErrorCode::Unauthorized);

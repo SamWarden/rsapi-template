@@ -1,7 +1,7 @@
 use crate::{
     checkers::{assert_cleared_cookies, assert_error_response, assert_response},
     dto::ErrorCode,
-    fixtures::Suite,
+    fixtures::{Client, Suite},
     generators::{create_user, login},
     responses::{refreshed_session_response, user_response},
 };
@@ -19,7 +19,9 @@ pub fn tests(suite: &mut Suite) {
         assert_cleared_cookies(&response);
     });
 
-    suite.test("succeeds_without_cookies", |client| async move {
+    suite.container_test("anonymous_logout_skips_database", |app| async move {
+        let client = Client::with_closed_pool(app).await;
+
         let response = client.post(PATH).send().await;
 
         assert_response(&response, 204, Value::Null);

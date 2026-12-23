@@ -33,7 +33,9 @@ pub fn tests(suite: &mut Suite) {
         assert_error_response(&response, 401, ErrorCode::Unauthorized);
     });
 
-    suite.test("rejects_invalid_token", |client| async move {
+    suite.container_test("rejects_invalid_token_before_db", |app| async move {
+        let client = Client::with_closed_pool(app).await;
+
         let response = client.get(PATH).cookie("access_token=invalid").send().await;
 
         assert_error_response(&response, 401, ErrorCode::Unauthorized);

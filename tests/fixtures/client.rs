@@ -5,6 +5,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::Cookie;
 use froodi::async_impl::Container;
+use sea_orm::DatabaseConnection;
 use serde::Serialize;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -30,6 +31,12 @@ impl Client {
         Self {
             router: api::router(container),
         }
+    }
+
+    pub async fn with_closed_pool(container: Container) -> Self {
+        let pool = container.get::<DatabaseConnection>().await.unwrap();
+        pool.close_by_ref().await.unwrap();
+        Self::new(container)
     }
 
     pub fn get(&self, path: impl AsRef<str>) -> TestRequest {

@@ -24,12 +24,13 @@ impl QueryHandler<GetUserMe> for GetUserMeHandler {
     type Output = User;
 
     async fn handle(&self, _: GetUserMe) -> Result<User> {
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+
         self.tx
             .read_only(async {
-                let identity = self
-                    .identity_provider
-                    .get_identity()?
-                    .ok_or(Error::Unauthorized)?;
                 self.access_control
                     .ensure_can_read_own_profile(identity)
                     .await?;

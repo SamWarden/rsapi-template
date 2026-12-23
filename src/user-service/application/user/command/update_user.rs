@@ -27,13 +27,14 @@ impl CommandHandler<UpdateUser> for UpdateUserHandler {
     type Output = User;
 
     async fn handle(&self, command: UpdateUser) -> Result<User> {
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+
         let user = self
             .tx
             .read_write(async {
-                let identity = self
-                    .identity_provider
-                    .get_identity()?
-                    .ok_or(Error::Unauthorized)?;
                 self.access_control
                     .ensure_can_change_user(identity, command.user_id)
                     .await?;

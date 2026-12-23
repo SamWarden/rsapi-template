@@ -26,12 +26,13 @@ pub struct GetUserHandler {
 impl QueryHandler<GetUser> for GetUserHandler {
     type Output = User;
     async fn handle(&self, query: GetUser) -> Result<User> {
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+
         self.tx
             .read_only(async {
-                let identity = self
-                    .identity_provider
-                    .get_identity()?
-                    .ok_or(Error::Unauthorized)?;
                 self.access_control.ensure_can_read_user(identity).await?;
                 self.user_reader.get(query.user_id).await
             })
