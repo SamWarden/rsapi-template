@@ -8,7 +8,7 @@ use std::{
 };
 use url::Url;
 
-pub(crate) struct Env;
+pub struct Env;
 
 impl Env {
     pub fn secret(&self, key: &str) -> Result<SecretString> {

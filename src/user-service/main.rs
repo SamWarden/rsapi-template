@@ -5,9 +5,8 @@ use std::fs;
 use tokio::{net::TcpListener, signal};
 use tracing_subscriber::EnvFilter;
 use user_service::{
-    config::{load_config, load_database_config, load_log_filter},
-    di, openapi_yaml,
-    presentation::api,
+    config::load_config, di, infra::db::DatabaseConfig, openapi_yaml, presentation::api,
+    utils::env::Env,
 };
 
 fn init_logging(filter: EnvFilter) {
@@ -41,8 +40,10 @@ async fn main() -> anyhow::Result<()> {
             "OpenAPI is stale. Run just openapi"
         ),
         Command::Migrate => {
-            init_logging(load_log_filter()?);
-            let db = load_database_config()?.connect().await?;
+            let env = Env;
+            init_logging(env.parse("RUST_LOG", Some("info"))?);
+            let database = DatabaseConfig::new(env.url("DATABASE_URL")?)?;
+            let db = database.connect().await?;
             Migrator::up(&db, None).await?;
             db.close().await?;
         }

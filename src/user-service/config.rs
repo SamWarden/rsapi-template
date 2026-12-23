@@ -1,7 +1,7 @@
 use crate::{
-    env::Env,
     infra::{db::DatabaseConfig, jwt_manager::JwtConfig},
     presentation::api::HttpConfig,
+    utils::env::Env,
 };
 use anyhow::Result;
 use tracing_subscriber::EnvFilter;
@@ -17,7 +17,7 @@ pub struct Config {
 pub fn load_config() -> Result<Config> {
     let env = Env;
     Ok(Config {
-        log_filter: load_log_filter()?,
+        log_filter: env.parse("RUST_LOG", Some("info"))?,
         http: HttpConfig {
             addr: env.socket_addr("SERVER_ADDR", "0.0.0.0:8080")?,
             secure_cookies: env.bool("SECURE_COOKIES", true)?,
@@ -27,14 +27,6 @@ pub fn load_config() -> Result<Config> {
             env.duration("JWT_ACCESS_TTL", "30m")?,
             env.duration("JWT_REFRESH_TTL", "30d")?,
         )?,
-        database: load_database_config()?,
+        database: DatabaseConfig::new(env.url("DATABASE_URL")?)?,
     })
-}
-
-pub fn load_log_filter() -> Result<EnvFilter> {
-    Env.parse("RUST_LOG", Some("info"))
-}
-
-pub fn load_database_config() -> Result<DatabaseConfig> {
-    DatabaseConfig::new(Env.url("DATABASE_URL")?)
 }
