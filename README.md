@@ -276,8 +276,10 @@ JWT manager and password hasher live for the lifetime of the application.
 `AuthService` opens sessions on login and signup and rotates tokens on refresh.
 Each handler runs its operation in a write transaction. All three account
 creation paths call `UserService::create`, which validates and hashes the
-password inside that transaction. Only the hash reaches the repository.
-The Argon2 implementation of `PasswordHasher` lives in the infrastructure layer.
+password inside that transaction. The Argon2 implementation of `PasswordHasher`
+in the infrastructure layer generates a fresh random salt for each password.
+The repository stores the algorithm, parameters, salt and hash together as
+one PHC string in `users.password_hash`.
 
 Froodi supplies Axum request parts when constructing `JwtIdentityProvider`.
 The provider's only method, `get_identity()`, verifies the access JWT and

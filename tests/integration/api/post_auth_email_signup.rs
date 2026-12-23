@@ -2,10 +2,11 @@ use crate::{
     checkers::{assert_error_response, assert_response, assert_session_cookies},
     dto::ErrorCode,
     fixtures::{Client, Suite},
-    generators::{create_user, user_data},
+    generators::{create_user, create_user_with, user_data},
     responses::{email_already_exists, session_response, username_already_exists},
 };
-use sea_orm::{ConnectionTrait, DatabaseConnection};
+use argon2::{Argon2, PasswordHash, PasswordVerifier};
+use sea_orm::{ConnectionTrait, DatabaseConnection, raw_sql};
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
 use user_service::infra::clock::UtcClock;
@@ -19,6 +20,35 @@ pub fn tests(suite: &mut Suite) {
         assert_response(&response, 201, session_response());
         assert_session_cookies(&response);
     });
+
+    suite.container_test(
+        "stores_a_fresh_salt_in_each_password_hash",
+        |app| async move {
+            let db = app.get::<DatabaseConnection>().await.unwrap();
+            let client = Client::new(app);
+            let first = create_user(&client).await;
+            let mut second = user_data();
+            second.password.clone_from(&first.data.password);
+            create_user_with(&client, second).await;
+
+            let rows = db
+                .query_all_raw(raw_sql!(Postgres, "SELECT password_hash FROM users"))
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), 2);
+            let mut salts = Vec::new();
+            for row in rows {
+                let stored: String = row.try_get_by_index(0).unwrap();
+                let hash = PasswordHash::new(&stored).unwrap();
+                assert_eq!(hash.algorithm.as_str(), "argon2id");
+                Argon2::default()
+                    .verify_password(first.data.password.as_bytes(), &hash)
+                    .unwrap();
+                salts.push(hash.salt.expect("missing salt in password_hash"));
+            }
+            assert_ne!(salts[0], salts[1]);
+        },
+    );
 
     suite.container_test(
         "rolls_back_user_when_session_insert_fails",
