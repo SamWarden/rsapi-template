@@ -45,6 +45,19 @@ pub fn tests(suite: &mut Suite) {
     });
 
     suite.test(
+        "checks_existing_admin_before_password",
+        |client| async move {
+            initialize_admin(&client).await;
+            let mut data = user_data();
+            data.password = "short".into();
+
+            let response = client.post(PATH).json(data).await;
+
+            assert_error_response(&response, 409, ErrorCode::AdminAlreadyInitialized);
+        },
+    );
+
+    suite.test(
         "only_one_concurrent_request_succeeds",
         |client| async move {
             let (a, b) = tokio::join!(

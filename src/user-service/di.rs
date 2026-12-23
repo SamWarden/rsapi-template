@@ -122,9 +122,8 @@ registry! {
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
             Inject(admin_service): Inject<AdminService>,
-            Inject(user_service): Inject<UserService>,
         | async move {
-            Ok(InitializeHandler { tx, admin_service, user_service })
+            Ok(InitializeHandler { tx, admin_service })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
@@ -162,9 +161,8 @@ registry! {
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,
             Inject(auth_service),
-            Inject(user_service): Inject<UserService>,
         | async move {
-            Ok(SignupUserHandler { tx, auth_service, user_service })
+            Ok(SignupUserHandler { tx, auth_service })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,

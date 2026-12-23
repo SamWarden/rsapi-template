@@ -1,8 +1,5 @@
 use crate::{
-    application::{
-        auth::prepare_registration,
-        user::{access_control::UserAccessControl, dto::Registration},
-    },
+    application::user::{access_control::UserAccessControl, dto::Registration},
     domain::{
         errors::{Error, Result},
         user::UserService,
@@ -41,8 +38,7 @@ impl CommandHandler<Registration> for CreateUserHandler {
             .tx
             .read_write(async {
                 self.access_control.ensure_can_create_user(identity).await?;
-                let input = prepare_registration(input, &self.user_service).await?;
-                self.user_service.create(input).await
+                self.user_service.create(input.into()).await
             })
             .await?;
         tracing::info!(user_id = %user.id, actor = %identity.user_id, "User created");

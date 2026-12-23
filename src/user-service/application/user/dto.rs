@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     errors::{Error, Result},
-    user::{Status, User},
+    user::{NewUser, Status, User},
 };
 
 #[derive(Deserialize, ToSchema, Default)]
@@ -90,4 +90,16 @@ pub struct Registration {
     pub username: String,
     pub first_name: String,
     pub last_name: Option<String>,
+}
+
+impl From<Registration> for NewUser {
+    fn from(input: Registration) -> Self {
+        Self {
+            email: input.email,
+            username: input.username,
+            first_name: input.first_name,
+            last_name: input.last_name,
+            password: input.password,
+        }
+    }
 }

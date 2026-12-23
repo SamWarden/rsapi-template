@@ -91,7 +91,7 @@ fn new_admin() -> NewUser {
         username: "admin".into(),
         first_name: "Ada".into(),
         last_name: None,
-        password_hash: "test-hash".into(),
+        password: "test-password".into(),
     }
 }
 

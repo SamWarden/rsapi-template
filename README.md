@@ -265,9 +265,10 @@ access. Froodi injects each handler's dependencies directly. The database pool,
 JWT manager and password hasher live for the lifetime of the application.
 
 `AuthService` opens sessions on login and signup and rotates tokens on refresh.
-Each handler runs its operation in a write transaction. The domain `UserService`
-checks the minimum length of new passwords and calls `PasswordHasher` to hash
-or verify them. The Argon2 implementation lives in the infrastructure layer.
+Each handler runs its operation in a write transaction. All three account
+creation paths call `UserService::create`, which validates and hashes the
+password inside that transaction. Only the hash reaches the repository.
+The Argon2 implementation of `PasswordHasher` lives in the infrastructure layer.
 
 Froodi supplies Axum request parts when constructing `JwtIdentityProvider`.
 The provider's only method, `get_identity()`, verifies the access JWT and

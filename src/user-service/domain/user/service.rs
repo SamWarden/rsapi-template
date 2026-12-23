@@ -10,7 +10,7 @@ pub struct NewUser {
     pub username: String,
     pub first_name: String,
     pub last_name: Option<String>,
-    pub password_hash: String,
+    pub password: String,
 }
 
 pub struct ProfileUpdate {
@@ -36,18 +36,12 @@ impl UserService {
         Ok(email.to_owned())
     }
 
-    pub async fn hash_new_password(&self, password: String) -> Result<String> {
-        if password.chars().count() < 10 {
-            return Err(Error::WeakPassword);
-        }
-        self.password_hasher.hash(password).await
-    }
-
     pub async fn verify_password(&self, password: String, password_hash: String) -> Result<()> {
         self.password_hasher.verify(password, password_hash).await
     }
 
     pub async fn create(&self, input: NewUser) -> Result<User> {
+        let password_hash = self.hash_new_password(input.password).await?;
         self.ensure_username_available(&input.username).await?;
         let now = OffsetDateTime::now_utc();
         let user = User {
@@ -60,7 +54,7 @@ impl UserService {
             created_at: now,
             updated_at: now,
         };
-        self.user_repo.add(&user, &input.password_hash).await?;
+        self.user_repo.add(&user, &password_hash).await?;
         Ok(user)
     }
 
@@ -95,6 +89,13 @@ impl UserService {
             return Err(Error::Forbidden);
         }
         Ok(())
+    }
+
+    async fn hash_new_password(&self, password: String) -> Result<String> {
+        if password.chars().count() < 10 {
+            return Err(Error::WeakPassword);
+        }
+        self.password_hasher.hash(password).await
     }
 
     async fn set_user_status(&self, user_id: Uuid, status: Status) -> Result<()> {
