@@ -334,5 +334,31 @@ as public for this rule. The rule skips trait implementations.
 Both `just fmt` and `just lint` run the formatting test after rustfmt.
 Move any reported methods manually. CI runs the same test with `cargo test`.
 
-CI checks formatting, Clippy, tests and OpenAPI drift. A separate job builds
-the release image and checks the running Compose stack.
+## Continuous integration
+
+On pushes and pull requests, GitHub Actions runs `lint` and `test` in parallel.
+The lint job runs rustfmt and Clippy. The test job starts a `postgres:18-alpine`
+service, passes its URL through `TEST_DATABASE_URL`, runs the workspace tests
+and checks OpenAPI drift. It uses the same database template and per-test
+clones as local runs.
+
+After both jobs pass, `build` builds the release image once. Compose runs
+migrations and starts the API with that image, then CI checks `/ready`.
+
+### Optional image publishing
+
+To publish on pushes to `main`, configure these values under **Settings →
+Secrets and variables → Actions**.
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `REGISTRY_HOST` | Variable | Registry host, optionally with a port, e.g. `ghcr.io` |
+| `REGISTRY_USERNAME` | Secret | Registry login |
+| `REGISTRY_PASSWORD` | Secret | Password or token with push access |
+| `REGISTRY_IMAGE` | Optional variable | Repository path without host or tag, e.g. `my-org/user-service`. Defaults to `user-service`. |
+
+When all required values are set and the readiness check passes, CI pushes
+the tested image to `REGISTRY_HOST/REGISTRY_IMAGE` with two tags, the full
+commit SHA and `latest`. Pull requests, other branches, tags and incomplete
+registry settings skip login and publishing. If configured credentials are
+rejected or a push fails, the build job fails.
