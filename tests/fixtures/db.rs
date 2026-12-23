@@ -1,4 +1,3 @@
-use super::Client;
 use froodi::async_impl::Container;
 use libtest_mimic::Trial;
 use migration::{Migrator, MigratorTrait};
@@ -58,14 +57,6 @@ impl Fixture {
     }
 
     pub fn case<F, Fut>(self: &Arc<Self>, name: &str, test: F) -> Trial
-    where
-        F: FnOnce(Client) -> Fut + Send + 'static,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        self.container_case(name, move |container| test(Client::new(container)))
-    }
-
-    pub fn container_case<F, Fut>(self: &Arc<Self>, name: &str, test: F) -> Trial
     where
         F: FnOnce(Container) -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,

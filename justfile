@@ -22,7 +22,8 @@ run:
     SECURE_COOKIES="${SECURE_COOKIES-false}" DATABASE_URL="${DATABASE_URL:-postgres://${POSTGRES_USER:-service}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-users}}" cargo run --locked -- api
 
 # Use an existing PostgreSQL 18 instance, or start a disposable one.
-test:
+[positional-arguments]
+test *args:
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
@@ -36,7 +37,7 @@ test:
         done
         export TEST_DATABASE_URL="postgres://postgres:$password@$(docker port "$id" 5432/tcp)/postgres"
     fi
-    cargo test --workspace --locked
+    cargo test --workspace --locked "$@"
 
 fmt:
     cargo fmt --all

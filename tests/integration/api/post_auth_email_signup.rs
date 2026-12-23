@@ -1,0 +1,94 @@
+use crate::{
+    checkers::{assert_error_response, assert_response, assert_session_cookies},
+    dto::ErrorCode,
+    fixtures::Suite,
+    generators::{create_user, user_data},
+    responses::session_response,
+};
+use serde_json::json;
+
+const PATH: &str = "/api/v1/auth/email/signup";
+
+pub fn tests(suite: &mut Suite) {
+    suite.test("opens_session", |client| async move {
+        let response = client.post(PATH).json(user_data()).await;
+
+        assert_response(&response, 201, session_response());
+        assert_session_cookies(&response);
+    });
+
+    suite.test("requires_first_name", |client| async move {
+        let mut data = json!(user_data());
+        data.as_object_mut().unwrap().remove("first_name");
+
+        let response = client.post(PATH).json(data).await;
+
+        assert_error_response(&response, 422, ErrorCode::InvalidBody);
+    });
+
+    suite.test("accepts_null_surname", |client| async move {
+        let mut data = user_data();
+        data.last_name = None;
+
+        let response = client.post(PATH).json(data).await;
+
+        assert_response(&response, 201, session_response());
+    });
+
+    for (name, field, value, code) in [
+        ("invalid_email", "email", "invalid", ErrorCode::InvalidEmail),
+        (
+            "username_special_character",
+            "username",
+            "abc!d",
+            ErrorCode::InvalidUsername,
+        ),
+        (
+            "username_too_short",
+            "username",
+            "abcd",
+            ErrorCode::InvalidUsername,
+        ),
+        (
+            "blank_first_name",
+            "first_name",
+            " ",
+            ErrorCode::InvalidProfile,
+        ),
+        (
+            "short_password",
+            "password",
+            "short",
+            ErrorCode::WeakPassword,
+        ),
+    ] {
+        suite.test(name, move |client| async move {
+            let mut data = json!(user_data());
+            data[field] = json!(value);
+
+            let response = client.post(PATH).json(data).await;
+
+            assert_error_response(&response, 422, code);
+        });
+    }
+
+    suite.test("rejects_duplicate_username", |client| async move {
+        let user = create_user(&client).await;
+        let mut data = user_data();
+        data.username = user.data.username;
+
+        let response = client.post(PATH).json(data).await;
+
+        assert_error_response(&response, 409, ErrorCode::UsernameAlreadyExists);
+    });
+
+    suite.test("email_uniqueness_ignores_case", |client| async move {
+        let user = create_user(&client).await;
+        let mut data = user_data();
+        data.email = user.data.email.to_ascii_uppercase();
+
+        let response = client.post(PATH).json(data).await;
+
+        assert_error_response(&response, 409, ErrorCode::EmailAlreadyExists);
+    });
+}

@@ -200,6 +200,22 @@ closes its pool, clones a database per case with `CREATE DATABASE ... TEMPLATE`
 and drops the clones and template afterwards. Tests exercise the Axum router
 with the same Froodi providers as the server.
 
+Run a group or a single case by passing a name filter.
+
+```sh
+just test post_auth_refresh
+just test post_auth_refresh::rejects_previous_token_immediately
+```
+
+API tests live in `tests/integration/api`, grouped by endpoint. Register each
+scenario with `suite.test` so it gets its own database, including each row of
+a parameterized test. Use `tests/generators` to prepare users and sessions,
+then send the request under test through the client. The helpers in
+`tests/responses` describe the expected JSON. `assert_response` checks the
+status and exact body, including UUIDs and RFC 3339 timestamps.
+`assert_error_response` checks the status, error code and a nonempty message.
+Database and transaction tests live in `tests/integration/db.rs`.
+
 The source root is `src/user-service`. HTTP controllers live in
 `presentation/api/controllers`. Each controller defines its own routes.
 `presentation/api/router.rs` groups authentication, administrator and user
