@@ -8,7 +8,11 @@ use url::Url;
 use user_service::{
     config::Config,
     di,
-    infra::{db::DatabaseConfig, jwt_manager::JwtConfig},
+    infra::{
+        db::DatabaseConfig,
+        jwt_manager::JwtConfig,
+        log::{LogConfig, LogFormat},
+    },
     presentation::api::HttpConfig,
 };
 use uuid::Uuid;
@@ -68,7 +72,7 @@ impl Fixture {
                 let name = format!("case_{}", Uuid::new_v4().simple());
                 let config = Config {
                     database: fixture.create(&name, &fixture.template).await,
-                    log_filter: "info".parse().unwrap(),
+                    log: LogConfig::new("info".parse().unwrap(), LogFormat::Plain),
                     http: HttpConfig {
                         addr: "127.0.0.1:0".parse().unwrap(),
                         secure_cookies: true,

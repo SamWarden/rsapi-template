@@ -1,14 +1,13 @@
 use crate::{
-    infra::{db::DatabaseConfig, jwt_manager::JwtConfig},
+    infra::{db::DatabaseConfig, jwt_manager::JwtConfig, log::LogConfig},
     presentation::api::HttpConfig,
     utils::env::Env,
 };
 use anyhow::Result;
-use tracing_subscriber::EnvFilter;
 
 #[derive(Clone)]
 pub struct Config {
-    pub log_filter: EnvFilter,
+    pub log: LogConfig,
     pub http: HttpConfig,
     pub jwt: JwtConfig,
     pub database: DatabaseConfig,
@@ -17,7 +16,10 @@ pub struct Config {
 pub fn load_config() -> Result<Config> {
     let env = Env;
     Ok(Config {
-        log_filter: env.parse("RUST_LOG", Some("info"))?,
+        log: LogConfig::new(
+            env.parse("RUST_LOG", Some("info"))?,
+            env.parse("LOG_FORMAT", Some("plain"))?,
+        ),
         http: HttpConfig {
             addr: env.socket_addr("SERVER_ADDR", "0.0.0.0:8080")?,
             secure_cookies: env.bool("SECURE_COOKIES", true)?,

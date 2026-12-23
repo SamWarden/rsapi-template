@@ -3,15 +3,14 @@ use clap::{Parser, Subcommand};
 use migration::{Migrator, MigratorTrait};
 use std::fs;
 use tokio::{net::TcpListener, signal};
-use tracing_subscriber::EnvFilter;
 use user_service::{
-    config::load_config, di, infra::db::DatabaseConfig, openapi_yaml, presentation::api,
+    config::load_config,
+    di,
+    infra::{db::DatabaseConfig, log::LogConfig},
+    openapi_yaml,
+    presentation::api,
     utils::env::Env,
 };
-
-fn init_logging(filter: EnvFilter) {
-    tracing_subscriber::fmt().with_env_filter(filter).init();
-}
 
 #[derive(Parser)]
 struct Cli {
@@ -41,7 +40,11 @@ async fn main() -> anyhow::Result<()> {
         ),
         Command::Migrate => {
             let env = Env;
-            init_logging(env.parse("RUST_LOG", Some("info"))?);
+            let log = LogConfig::new(
+                env.parse("RUST_LOG", Some("info"))?,
+                env.parse("LOG_FORMAT", Some("plain"))?,
+            );
+            log.init();
             let database = DatabaseConfig::new(env.url("DATABASE_URL")?)?;
             let db = database.connect().await?;
             Migrator::up(&db, None).await?;
@@ -49,7 +52,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Api => {
             let config = load_config()?;
-            init_logging(config.log_filter.clone());
+            config.log.init();
             let addr = config.http.addr;
             let container = di::init(config)
                 .await

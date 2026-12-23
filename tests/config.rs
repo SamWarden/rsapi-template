@@ -43,6 +43,7 @@ fn invalid_api_settings_fail_before_connecting() {
         ("DATABASE_URL", "invalid-url"),
         ("DATABASE_URL", "https://example.org"),
         ("RUST_LOG", "invalid==filter"),
+        ("LOG_FORMAT", "xml"),
     ] {
         let error = startup_error(
             Command::new(env!("CARGO_BIN_EXE_user-service"))

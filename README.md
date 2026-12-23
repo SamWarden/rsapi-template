@@ -21,7 +21,7 @@ curl -fsS http://127.0.0.1:8080/ready
 | File | Used by | Settings |
 | --- | --- | --- |
 | `env/postgres.env` | PostgreSQL | Database name, user and password |
-| `env/database.env` | API and migrations | Database URL and log filter |
+| `env/database.env` | API and migrations | Database URL, log level and output format |
 | `env/api.env` | API | Listener, JWT secret, token lifetimes and cookie security |
 
 If you already have a database volume, keep its credentials. Set the same
@@ -54,7 +54,7 @@ just run
 
 With an existing PostgreSQL 18 database, skip `just db` and export `DATABASE_URL`
 and `JWT_SECRET`. The equivalent binary commands are `user-service migrate` and
-`user-service api`. Migrations only use `DATABASE_URL` and `RUST_LOG`.
+`user-service api`. Migrations only use `DATABASE_URL`, `RUST_LOG` and `LOG_FORMAT`.
 
 ## Environment
 
@@ -71,7 +71,8 @@ for the same behavior.
 | `JWT_REFRESH_TTL` | `30d` | Lifetime of the refresh token, cookie and session. |
 | `SERVER_ADDR` | `0.0.0.0:8080` | IP address and port for the HTTP listener. |
 | `SECURE_COOKIES` | `true` | Require HTTPS for cookies. Local Compose and `just run` default to `false` for HTTP. |
-| `RUST_LOG` | `info` | Tracing filter, for example `info,tower_http=debug`. |
+| `RUST_LOG` | `info` | Log level or tracing filter, for example `info,tower_http=debug`. |
+| `LOG_FORMAT` | `plain` | `plain` for text without ANSI colors or `json` for one JSON object per event. |
 
 Each component defines its own settings type. The `load_config()` function in
 `src/user-service/config.rs` reads and validates the environment, then `main`
