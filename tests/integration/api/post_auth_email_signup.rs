@@ -45,7 +45,7 @@ pub fn tests(suite: &mut Suite) {
     );
 
     suite.container_test(
-        "timestamps_both_ids_with_the_application_clock",
+        "generates_uuid_v7_ids_independently_of_the_application_clock",
         |app| async move {
             let clock = app.get::<UtcClock>().await.unwrap();
             let client = Client::new(app);
@@ -54,7 +54,8 @@ pub fn tests(suite: &mut Suite) {
             let user = create_user(&client).await;
 
             for id in [user.id, user.session_id] {
-                assert_eq!(id.get_timestamp().unwrap().to_unix(), (86_400, 0));
+                assert_eq!(id.get_version_num(), 7);
+                assert_ne!(id.get_timestamp().unwrap().to_unix(), (86_400, 0));
             }
             assert!(user.id < user.session_id);
         },

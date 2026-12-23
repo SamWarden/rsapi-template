@@ -16,7 +16,7 @@ registry! {
             admin::access_control::AdminAccessControl, auth::AuthService,
             user::access_control::UserAccessControl,
         },
-        domain::{admin::AdminService, id::IdGenerator, user::UserService},
+        domain::{admin::AdminService, user::UserService},
         infra::{
             clock::UtcClock,
             db::{
@@ -32,7 +32,6 @@ registry! {
         provide(instance(config)),
         provide(|Inject(config): Inject<Config>| Ok(config.http.clone())),
         provide(|| Ok(UtcClock::default())),
-        provide(|| Ok(IdGenerator::default())),
         provide(|Inject(config): Inject<Config>, Inject(clock): Inject<UtcClock>| {
             Ok(HmacJwtManager::new(&config.jwt, clock))
         }),
@@ -78,21 +77,18 @@ registry! {
         }),
         provide(|
             Inject(clock): Inject<UtcClock>,
-            Inject(ids),
             Inject(user_repo): Inject<Users>,
             Inject(password_hasher): Inject<ArgonPasswords>,
         | async move {
-            Ok(UserService { clock, ids, user_repo, password_hasher })
+            Ok(UserService { clock, user_repo, password_hasher })
         }),
         provide(|
-            Inject(clock): Inject<UtcClock>,
-            Inject(ids),
             Inject(user_reader): Inject<SeaOrmUserReader>,
             Inject(user_service): Inject<UserService>,
             Inject(jwt): Inject<HmacJwtManager>,
             Inject(session_repo): Inject<Sessions>,
         | async move {
-            Ok(AuthService { clock, ids, user_reader, user_service, jwt, session_repo })
+            Ok(AuthService { user_reader, user_service, jwt, session_repo })
         }),
         provide(|Inject(user_service), Inject(admin_repo): Inject<Admins>| async move {
             Ok(AdminService { user_service, admin_repo })

@@ -254,8 +254,9 @@ status and exact body, including UUIDs and RFC 3339 timestamps.
 `data: null`. Use the conflict response helpers for errors with data.
 Database and transaction tests live in `tests/integration/db.rs`.
 
-Use the injected `Clock::now()` for all business timestamps, including UUIDv7
-generation, JWT deadlines and session expiry checks. Froodi shares one
+Use the injected `Clock::now()` for profile timestamps, JWT deadlines and
+session expiry checks. User and session IDs use `Uuid::now_v7()` independently
+of the application clock. Froodi shares one
 `UtcClock` per application. In a `suite.container_test`, resolve it with
 `app.get::<UtcClock>().await.unwrap()` and call `set_time(time)` to freeze
 UTC time. A second call moves the clock without sleeping. Only tests call

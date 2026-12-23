@@ -1,8 +1,5 @@
 use super::{Status, User};
-use crate::domain::{
-    errors::{Error, Result},
-    id::IdGenerator,
-};
+use crate::domain::errors::{Error, Result};
 use crate::interface::{clock::Clock, password_hasher::PasswordHasher, repo::user::UserRepo};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -23,7 +20,6 @@ pub struct ProfileUpdate {
 
 pub struct UserService {
     pub clock: Arc<dyn Clock>,
-    pub ids: Arc<IdGenerator>,
     pub user_repo: Arc<dyn UserRepo>,
     pub password_hasher: Arc<dyn PasswordHasher>,
 }
@@ -49,7 +45,7 @@ impl UserService {
         self.ensure_username_available(&input.username).await?;
         let now = self.clock.now();
         let user = User {
-            id: self.ids.generate(now),
+            id: Uuid::now_v7(),
             email: Self::email(&input.email)?,
             username: input.username,
             first_name: Self::name(input.first_name)?,
