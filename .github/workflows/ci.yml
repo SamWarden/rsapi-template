@@ -1,0 +1,71 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo +stable fmt --all -- --check
+      - run: cargo +stable clippy --workspace --locked --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --workspace --locked
+      - run: cargo +stable run --locked -- openapi-check
+
+  build:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_DISABLE_ENV_FILE: "1"
+      PUBLISH_IMAGE: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+            vars.REGISTRY_HOST != '' && secrets.REGISTRY_USERNAME != '' &&
+            secrets.REGISTRY_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the release image
+        run: |
+          sh scripts/init-env.sh
+          docker compose build migrate
+      - name: Apply migrations and check API readiness
+        run: |
+          docker compose up -d --no-build --wait
+          curl --fail http://127.0.0.1:8080/ready
+      - name: Log in to the container registry
+        if: env.PUBLISH_IMAGE == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ vars.REGISTRY_HOST }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+      - name: Push the tested image
+        if: env.PUBLISH_IMAGE == 'true'
+        env:
+          IMAGE: ${{ vars.REGISTRY_HOST }}/${{ vars.REGISTRY_IMAGE || 'user-service' }}
+        run: |
+          image_id=$(docker compose images -q api)
+          docker tag "$image_id" "$IMAGE:$GITHUB_SHA"
+          docker tag "$image_id" "$IMAGE:latest"
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"

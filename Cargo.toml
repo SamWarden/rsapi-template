@@ -1,0 +1,56 @@
+[workspace]
+members = ["migration"]
+resolver = "3"
+
+[package]
+name = "user-service"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/user-service/lib.rs"
+
+[[bin]]
+name = "user-service"
+path = "src/user-service/main.rs"
+
+[dependencies]
+anyhow = "1"
+argon2 = "0.5"
+async-trait = "0.1"
+axum = "0.8"
+axum-extra = { version = "0.10", default-features = false, features = ["cookie", "query"] }
+clap = { version = "4", features = ["derive"] }
+email_address = "0.2"
+humantime = "2"
+froodi = { version = "=1.0.0-beta.20", features = ["async", "thread_safe", "axum"] }
+jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
+migration = { path = "migration" }
+sea-orm = { version = "2", default-features = false, features = ["macros", "sqlx-postgres", "runtime-tokio-rustls", "with-time", "with-uuid"] }
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+sha2 = "0.10"
+thiserror = "2"
+time = { version = "0.3", features = ["serde-well-known"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tower-http = { version = "0.6", features = ["trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+url = "2"
+utoipa = { version = "5", features = ["time", "uuid"] }
+utoipa-rapidoc = { version = "6", features = ["axum"] }
+uuid = { version = "1", features = ["serde", "v4", "v7"] }
+
+[dev-dependencies]
+libtest-mimic = "0.8"
+serde_json = "1"
+syn = { version = "2", features = ["full", "extra-traits"] }
+tokio = { version = "1", features = ["time"] }
+tower = { version = "0.5", features = ["util"] }
+
+[[test]]
+name = "api"
+path = "tests/api.rs"
+harness = false
