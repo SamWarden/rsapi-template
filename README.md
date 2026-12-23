@@ -130,19 +130,25 @@ All paths below are relative to `/api/v1`. Send JSON for requests with bodies.
 | `GET /admins/initialized` | Public | 200, `{"initialized":true}` or `false` |
 | `POST /admins/initialize` | One-time setup | 201, user ID |
 | `GET /users/me`, `PUT /users/me` | Signed in | Read or update your profile |
+| `POST /users` | Admin | 201, `{user_id}` without a session or cookies |
 | `GET /admins`, `GET /users` | Admin | Filtered page of profiles |
 | `GET /users/{id}` | Admin | Read one profile |
 | `PUT /users/{id}` | Profile owner or admin | Update one profile |
 | `POST /users/{id}/deactivate` | Admin | 204, disable login and revoke all sessions |
 | `POST /users/{id}/activate` | Admin | 204, allow login again |
 
-Signup and initialization require `email`, `password`, `username` and `first_name`.
+Signup, administrator initialization and `POST /users` require `email`,
+`password`, `username` and `first_name`.
 `last_name` is optional. Email is validated locally and stored with its original
 capitalization. Sign-in and uniqueness checks ignore case.
 No email is sent. Passwords require at least 10 characters and are stored as
 Argon2id hashes. Usernames are case-sensitive and unique, with at least five
 ASCII letters, digits or underscores. The domain service checks availability,
 and a unique database constraint handles competing writes.
+
+An administrator can use `POST /users` to create an active, regular user.
+The administrator stays signed in. The new user signs in separately through
+`POST /auth/email/login`.
 
 Both PUT endpoints preserve omitted `username` and `first_name` fields.
 Each update replaces `last_name`. A string sets the surname. An omitted field

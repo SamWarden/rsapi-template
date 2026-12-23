@@ -19,6 +19,7 @@ use utoipa::{
         admins::initialize,
         admins::initialized,
         admins::admins,
+        users::create_user,
         users::users,
         users::me,
         users::update_me,

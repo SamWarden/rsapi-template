@@ -1,7 +1,7 @@
 use crate::{checkers::types::UUID, dto::Auth};
 use serde_json::{Value, json};
 
-pub fn created_admin_response() -> Value {
+pub fn created_user_response() -> Value {
     json!({"user_id": UUID})
 }
 

@@ -3,7 +3,7 @@ use crate::{
     dto::ErrorCode,
     fixtures::{Client, Suite},
     generators::{create_user, initialize_admin, user_data},
-    responses::{created_admin_response, email_already_exists, username_already_exists},
+    responses::{created_user_response, email_already_exists, username_already_exists},
 };
 use sea_orm::{ConnectionTrait, DatabaseConnection};
 use serde_json::json;
@@ -14,7 +14,7 @@ pub fn tests(suite: &mut Suite) {
     suite.test("creates_admin_without_session", |client| async move {
         let response = client.post(PATH).json(user_data()).await;
 
-        assert_response(&response, 201, created_admin_response());
+        assert_response(&response, 201, created_user_response());
         assert!(response.cookies.is_empty());
     });
 
@@ -44,7 +44,7 @@ pub fn tests(suite: &mut Suite) {
             );
 
             let (created, conflict) = if a.status == 201 { (a, b) } else { (b, a) };
-            assert_response(&created, 201, created_admin_response());
+            assert_response(&created, 201, created_user_response());
             assert_error_response(&conflict, 409, ErrorCode::AdminAlreadyInitialized);
         },
     );
@@ -98,7 +98,7 @@ pub fn tests(suite: &mut Suite) {
                 .await
                 .unwrap();
             let retry = client.post(PATH).json(data).await;
-            assert_response(&retry, 201, created_admin_response());
+            assert_response(&retry, 201, created_user_response());
         },
     );
 }

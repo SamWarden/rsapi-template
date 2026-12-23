@@ -1,36 +1,53 @@
 use crate::{
     application::{
-        auth::{AuthResult, prepare_registration, start_session},
-        user::dto::Registration,
+        auth::prepare_registration,
+        user::{access_control::UserAccessControl, dto::Registration},
     },
-    domain::{errors::Result, user::UserService},
+    domain::{
+        errors::{Error, Result},
+        user::UserService,
+    },
     interface::{
-        handler::CommandHandler, jwt_manager::JwtManager, password_hasher::PasswordHasher,
-        repo::session::SessionRepo, tx_manager::TxManager,
+        handler::CommandHandler, identity_provider::IdentityProvider,
+        password_hasher::PasswordHasher, tx_manager::TxManager,
     },
 };
+use serde::Serialize;
 use std::sync::Arc;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+#[derive(Serialize, ToSchema)]
+pub struct CreatedUser {
+    pub user_id: Uuid,
+}
 
 pub struct CreateUserHandler {
     pub tx: Arc<dyn TxManager>,
+    pub identity_provider: Arc<dyn IdentityProvider>,
+    pub access_control: Arc<UserAccessControl>,
     pub user_service: Arc<UserService>,
     pub password_hasher: Arc<dyn PasswordHasher>,
-    pub jwt: Arc<dyn JwtManager>,
-    pub session_repo: Arc<dyn SessionRepo>,
 }
 
 impl CommandHandler<Registration> for CreateUserHandler {
-    type Output = AuthResult;
-    async fn handle(&self, input: Registration) -> Result<AuthResult> {
-        let input = prepare_registration(input, self.password_hasher.as_ref()).await?;
-        let auth = self
+    type Output = CreatedUser;
+
+    async fn handle(&self, input: Registration) -> Result<CreatedUser> {
+        let identity = self
+            .identity_provider
+            .get_identity()?
+            .ok_or(Error::Unauthorized)?;
+
+        let user = self
             .tx
             .read_write(async {
-                let user = self.user_service.create(input).await?;
-                start_session(user.id, self.jwt.as_ref(), self.session_repo.as_ref()).await
+                self.access_control.ensure_can_create_user(identity).await?;
+                let input = prepare_registration(input, self.password_hasher.as_ref()).await?;
+                self.user_service.create(input).await
             })
             .await?;
-        tracing::info!(user_id = %auth.identity.user_id, "User registered");
-        Ok(auth)
+        tracing::info!(user_id = %user.id, actor = %identity.user_id, "User created");
+        Ok(CreatedUser { user_id: user.id })
     }
 }

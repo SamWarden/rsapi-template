@@ -23,6 +23,7 @@ fn main() {
         suite.group("get_admins_initialized", api::get_admins_initialized::tests);
         suite.group("post_admins_initialize", api::post_admins_initialize::tests);
         suite.group("get_admins", api::get_admins::tests);
+        suite.group("post_users", api::post_users::tests);
         suite.group("get_users", api::get_users::tests);
         suite.group("get_user", api::get_user::tests);
         suite.group("get_users_me", api::get_users_me::tests);

@@ -1,6 +1,6 @@
 use super::{login, user_data};
 use crate::dto::Auth;
-use crate::{checkers::assert_response, fixtures::Client, responses::created_admin_response};
+use crate::{checkers::assert_response, fixtures::Client, responses::created_user_response};
 use froodi::async_impl::Container;
 use sea_orm::{
     ConnectionTrait, DatabaseConnection,
@@ -11,7 +11,7 @@ use uuid::Uuid;
 pub async fn initialize_admin(client: &Client) -> Auth {
     let data = user_data();
     let response = client.post("/api/v1/admins/initialize").json(&data).await;
-    assert_response(&response, 201, created_admin_response());
+    assert_response(&response, 201, created_user_response());
     let admin = login(client, &data).await;
     assert_eq!(response.body["user_id"], admin.id.to_string());
     admin

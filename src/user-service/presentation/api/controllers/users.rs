@@ -2,11 +2,12 @@ use crate::{
     application::user::{
         command::{
             activate_user::{ActivateUser, ActivateUserHandler},
+            create_user::{CreateUserHandler, CreatedUser},
             deactivate_user::{DeactivateUser, DeactivateUserHandler},
             update_user::{UpdateUser, UpdateUserHandler},
             update_user_me::UpdateUserMeHandler,
         },
-        dto::{Filters, Page},
+        dto::{Filters, Page, Registration},
         query::{
             get_user::{GetUser, GetUserHandler},
             get_user_me::{GetUserMe, GetUserMeHandler},
@@ -31,11 +32,22 @@ use uuid::Uuid;
 
 pub fn router() -> Router {
     Router::new()
-        .route("/users", get(users))
+        .route("/users", get(users).post(create_user))
         .route("/users/me", get(me).put(update_me))
         .route("/users/{id}", get(user).put(update_user))
         .route("/users/{id}/activate", post(activate))
         .route("/users/{id}/deactivate", post(deactivate))
+}
+
+/// Create a user without opening a session (admin only).
+#[utoipa::path(post,path="/users",tag="users",request_body=Registration,security(("access_token"=[])),
+    responses((status=201,body=CreatedUser),(status=401,body=ApiError),(status=403,body=ApiError),
+    (status=409,body=ApiError),(status=422,body=ApiError)))]
+pub async fn create_user(
+    InjectTransient(handler): InjectTransient<CreateUserHandler>,
+    Body { value: input }: Body<Registration>,
+) -> Result<(StatusCode, Json<CreatedUser>)> {
+    Ok((StatusCode::CREATED, Json(handler.handle(input).await?)))
 }
 
 /// List users (admin only).

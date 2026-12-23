@@ -10,6 +10,7 @@ pub mod post_auth_email_login;
 pub mod post_auth_email_signup;
 pub mod post_auth_logout;
 pub mod post_auth_refresh;
+pub mod post_users;
 pub mod post_users_activate;
 pub mod post_users_deactivate;
 pub mod put_user;

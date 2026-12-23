@@ -333,6 +333,50 @@ paths:
                 $ref: '#/components/schemas/ApiError'
       security:
       - access_token: []
+    post:
+      tags:
+      - users
+      summary: Create a user without opening a session (admin only).
+      operationId: create_user
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+        required: true
+      responses:
+        '201':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedUser'
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      security:
+      - access_token: []
   /api/v1/users/me:
     get:
       tags:
@@ -637,6 +681,14 @@ components:
             description: The submitted value for a username or email conflict, otherwise null.
         message:
           type: string
+    CreatedUser:
+      type: object
+      required:
+      - user_id
+      properties:
+        user_id:
+          type: string
+          format: uuid
     ErrorData:
       oneOf:
       - type: object

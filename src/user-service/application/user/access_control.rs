@@ -14,6 +14,10 @@ pub struct UserAccessControl {
 }
 
 impl UserAccessControl {
+    pub async fn ensure_can_create_user(&self, identity: Identity) -> Result<()> {
+        require_admin(self.user_gateway.as_ref(), identity).await
+    }
+
     pub async fn ensure_can_read_users(&self, identity: Identity) -> Result<()> {
         require_admin(self.user_gateway.as_ref(), identity).await
     }

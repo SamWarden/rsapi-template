@@ -13,13 +13,21 @@ pub fn tests(suite: &mut Suite) {
         });
     }
 
+    for path in ["/api/v1/health", "/api/v1/ready"] {
+        suite.test(path, move |client| async move {
+            let response = client.get(path).send().await;
+
+            assert_status(&response, 404);
+        });
+    }
+
     suite.test("openapi_operations", |client| async move {
         let response = client.get("/api-docs/openapi.json").send().await;
 
         assert_status(&response, 200);
         let paths = response.body["paths"].as_object().unwrap();
         let count: usize = paths.values().map(|p| p.as_object().unwrap().len()).sum();
-        assert_eq!(count, 16);
+        assert_eq!(count, 17);
     });
 
     suite.test("openapi_references_resolve", |client| async move {

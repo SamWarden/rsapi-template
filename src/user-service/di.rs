@@ -82,7 +82,10 @@ registry! {
                 command::initialize::InitializeHandler,
                 query::{get_admins::ListAdminsHandler, initialized::InitializedHandler},
             },
-            auth::command::{login::LoginHandler, logout::LogoutHandler, refresh::RefreshHandler},
+            auth::command::{
+                login::LoginHandler, logout::LogoutHandler, refresh::RefreshHandler,
+                signup_user::SignupUserHandler,
+            },
             user::{
                 command::{
                     activate_user::ActivateUserHandler, create_user::CreateUserHandler,
@@ -157,7 +160,16 @@ registry! {
             Inject(jwt): Inject<HmacJwtManager>,
             Inject(session_repo): Inject<Sessions>,
         | async move {
-            Ok(CreateUserHandler { tx, user_service, password_hasher, jwt, session_repo })
+            Ok(SignupUserHandler { tx, user_service, password_hasher, jwt, session_repo })
+        }),
+        provide(|
+            Inject(tx): Inject<SeaOrmTxManager>,
+            Inject(identity_provider): Inject<JwtIdentityProvider>,
+            Inject(access_control),
+            Inject(user_service): Inject<UserService>,
+            Inject(password_hasher): Inject<ArgonPasswords>,
+        | async move {
+            Ok(CreateUserHandler { tx, identity_provider, access_control, user_service, password_hasher })
         }),
         provide(|
             Inject(tx): Inject<SeaOrmTxManager>,

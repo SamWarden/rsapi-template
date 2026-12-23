@@ -6,9 +6,10 @@ use crate::{
                 login::{Login, LoginHandler},
                 logout::LogoutHandler,
                 refresh::RefreshHandler,
+                signup_user::SignupUserHandler,
             },
         },
-        user::{command::create_user::CreateUserHandler, dto::Registration},
+        user::dto::Registration,
     },
     domain::errors::Result,
     interface::handler::CommandHandler,
@@ -50,7 +51,7 @@ pub(crate) fn access_token(headers: &HeaderMap) -> Option<SecretString> {
     responses((status=201,body=Identity,headers(("Set-Cookie"=String,description="Access and refresh cookies"))),
     (status=409,body=ApiError),(status=422,body=ApiError)))]
 pub async fn signup(
-    InjectTransient(handler): InjectTransient<CreateUserHandler>,
+    InjectTransient(handler): InjectTransient<SignupUserHandler>,
     Inject(cfg): Inject<HttpConfig>,
     Body { value: input }: Body<Registration>,
 ) -> Result<LoginResponse> {
