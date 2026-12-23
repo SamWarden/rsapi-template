@@ -15,7 +15,7 @@ use uuid::Uuid;
 #[test]
 fn tokens_contain_only_identity_and_token_metadata() {
     let secret = Uuid::new_v4().to_string();
-    let key = DecodingKey::from_secret(secret.as_bytes());
+    let key = DecodingKey::from_secret(secret.as_bytes()).unwrap();
     let config = JwtConfig::new(
         secret.into(),
         Duration::from_secs(1800),

@@ -26,7 +26,18 @@ pub fn tests(suite: &mut Suite) {
 
         assert_status(&response, 200);
         let paths = response.body["paths"].as_object().unwrap();
-        let count: usize = paths.values().map(|p| p.as_object().unwrap().len()).sum();
+        let mut count = 0;
+        for (path, item) in paths {
+            for (method, operation) in item.as_object().unwrap() {
+                count += 1;
+                for (status, response) in operation["responses"].as_object().unwrap() {
+                    assert!(
+                        response["description"].is_string(),
+                        "Missing response description for {method} {path} {status}"
+                    );
+                }
+            }
+        }
         assert_eq!(count, 17);
     });
 

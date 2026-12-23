@@ -8,7 +8,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: cargo +stable fmt --all -- --check
       - run: cargo +stable clippy --workspace --locked --all-targets -- -D warnings
@@ -28,7 +28,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable test --workspace --locked
       - run: cargo +stable run --locked -- openapi-check
@@ -43,7 +43,7 @@ jobs:
             vars.REGISTRY_HOST != '' && secrets.REGISTRY_USERNAME != '' &&
             secrets.REGISTRY_PASSWORD != '' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Build the release image
         run: |
           sh scripts/init-env.sh
