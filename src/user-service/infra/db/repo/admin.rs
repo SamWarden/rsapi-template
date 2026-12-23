@@ -1,6 +1,6 @@
 use super::common::lock_transaction;
 use crate::{
-    domain::errors::Result,
+    domain::{admin::Admin, errors::Result},
     infra::db::{
         TransactionalConnection,
         schema::admin::{ActiveModel, Entity},
@@ -10,7 +10,6 @@ use crate::{
 use async_trait::async_trait;
 use sea_orm::{EntityTrait, SelectExt, Set};
 use std::sync::Arc;
-use uuid::Uuid;
 
 const ADMIN_INIT_LOCK: i64 = i64::from_be_bytes(*b"adm-init");
 
@@ -26,10 +25,12 @@ impl AdminRepo for Admins {
         Ok(Entity::find().exists(self.db.as_ref()).await?)
     }
 
-    async fn add(&self, id: Uuid) -> Result<()> {
-        Entity::insert(ActiveModel { user_id: Set(id) })
-            .exec_without_returning(self.db.as_ref())
-            .await?;
+    async fn add(&self, admin: &Admin) -> Result<()> {
+        Entity::insert(ActiveModel {
+            user_id: Set(admin.id),
+        })
+        .exec_without_returning(self.db.as_ref())
+        .await?;
         Ok(())
     }
 }

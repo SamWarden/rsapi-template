@@ -1,6 +1,7 @@
+use super::Admin;
 use crate::domain::{
     errors::{Error, Result},
-    user::{NewUser, User, UserService},
+    user::{NewUser, UserService},
 };
 use crate::interface::repo::admin::AdminRepo;
 use std::sync::Arc;
@@ -11,12 +12,13 @@ pub struct AdminService {
 }
 
 impl AdminService {
-    pub async fn initialize(&self, input: NewUser) -> Result<User> {
+    pub async fn initialize(&self, input: NewUser) -> Result<Admin> {
         if self.admin_repo.any_exists_for_update().await? {
             return Err(Error::Initialized);
         }
         let user = self.user_service.create(input).await?;
-        self.admin_repo.add(user.id).await?;
-        Ok(user)
+        let admin = Admin { id: user.id };
+        self.admin_repo.add(&admin).await?;
+        Ok(admin)
     }
 }

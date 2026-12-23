@@ -21,11 +21,11 @@ pub struct InitializeHandler {
 impl CommandHandler<Registration> for InitializeHandler {
     type Output = InitializedAdmin;
     async fn handle(&self, input: Registration) -> Result<InitializedAdmin> {
-        let user = self
+        let admin = self
             .tx
             .read_write(self.admin_service.initialize(input.into()))
             .await?;
-        tracing::info!(user_id = %user.id, "Administrator initialized");
-        Ok(InitializedAdmin { user_id: user.id })
+        tracing::info!(user_id = %admin.id, "Administrator initialized");
+        Ok(InitializedAdmin { user_id: admin.id })
     }
 }

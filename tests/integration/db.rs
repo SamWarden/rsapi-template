@@ -4,8 +4,9 @@ use sea_orm::{ConnectionTrait, DbBackend, DbErr, RuntimeErr, raw_sql};
 use std::sync::Arc;
 use user_service::{
     domain::{
+        admin::Admin,
         errors::{Error, Result},
-        user::{NewUser, User},
+        user::NewUser,
     },
     infra::db::{ReadConnection, TransactionalConnection, tx_manager::SeaOrmTxManager},
     interface::{
@@ -77,7 +78,7 @@ async fn existing_admin_blocks_creation(app: Container) {
     request.close().await;
 }
 
-async fn initialize_admin(request: &DbRequest) -> User {
+async fn initialize_admin(request: &DbRequest) -> Admin {
     request
         .tx
         .read_write(request.admins.initialize(new_admin()))
@@ -97,7 +98,8 @@ fn new_admin() -> NewUser {
 
 async fn username_constraint_returns_attempted_value(app: Container) {
     let request = DbRequest::new(&app).await;
-    let mut duplicate = initialize_admin(&request).await;
+    let admin = initialize_admin(&request).await;
+    let mut duplicate = request.reader.get(admin.id).await.unwrap();
     duplicate.id = uuid::Uuid::now_v7();
     duplicate.email = "second@example.org".into();
 
@@ -187,7 +189,8 @@ async fn nested_transactions_are_rejected(app: Container) {
 
 async fn read_only_rejects_writes(app: Container) {
     let request = DbRequest::new(&app).await;
-    let user = initialize_admin(&request).await;
+    let admin = initialize_admin(&request).await;
+    let user = request.reader.get(admin.id).await.unwrap();
 
     let result = request.tx.read_only(request.users.update(&user)).await;
 
@@ -217,13 +220,13 @@ async fn read_only_keeps_snapshot(app: Container) {
         .tx
         .read_only(async {
             assert!(!first.admin_reader.initialized().await?);
-            let user = second
+            let admin = second
                 .tx
                 .read_write(second.admins.initialize(new_admin()))
                 .await?;
             assert!(!first.admin_reader.initialized().await?);
             assert!(matches!(
-                first.reader.get(user.id).await,
+                first.reader.get(admin.id).await,
                 Err(Error::UserNotFound)
             ));
             Ok(())
@@ -243,12 +246,12 @@ async fn uncommitted_writes_are_isolated(app: Container) {
     first
         .tx
         .read_write(async {
-            let user = first.admins.initialize(new_admin()).await?;
+            let admin = first.admins.initialize(new_admin()).await?;
             assert!(first.admin_reader.initialized().await?);
-            assert_eq!(first.reader.get(user.id).await?.username, "admin");
+            assert_eq!(first.reader.get(admin.id).await?.username, "admin");
             assert!(!second.admin_reader.initialized().await?);
             assert!(matches!(
-                second.reader.get(user.id).await,
+                second.reader.get(admin.id).await,
                 Err(Error::UserNotFound)
             ));
             Ok(())
@@ -285,17 +288,18 @@ async fn commit_publishes_user_and_admin(app: Container) {
     let second = DbRequest::new(&app).await;
     assert!(!second.admin_reader.initialized().await.unwrap());
 
-    let user = initialize_admin(&first).await;
+    let admin = initialize_admin(&first).await;
 
     assert!(second.admin_reader.initialized().await.unwrap());
-    assert_eq!(second.reader.get(user.id).await.unwrap().username, "admin");
+    assert_eq!(second.reader.get(admin.id).await.unwrap().username, "admin");
     first.close().await;
     second.close().await;
 }
 
 async fn repository_never_falls_back_to_pool(app: Container) {
     let request = DbRequest::new(&app).await;
-    let mut user = initialize_admin(&request).await;
+    let admin = initialize_admin(&request).await;
+    let mut user = request.reader.get(admin.id).await.unwrap();
 
     user.first_name = "Changed".into();
     assert!(request.users.update(&user).await.is_err());
@@ -310,8 +314,8 @@ async fn cancelled_transaction(app: Container) {
     let (inserted, wait_for_insert) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {
         tx.read_write(async {
-            let user = admins.initialize(new_admin()).await?;
-            inserted.send(user.id).unwrap();
+            let admin = admins.initialize(new_admin()).await?;
+            inserted.send(admin.id).unwrap();
             std::future::pending::<Result<()>>().await
         })
         .await
