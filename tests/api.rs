@@ -6,7 +6,7 @@ mod integration;
 mod responses;
 
 use fixtures::{Fixture, Suite};
-use integration::{api, db};
+use integration::{api, db, outbox};
 use libtest_mimic::Arguments;
 
 fn main() {
@@ -33,6 +33,7 @@ fn main() {
         suite.group("post_users_deactivate", api::post_users_deactivate::tests);
         suite.group("health", api::health::tests);
         suite.group("db", db::tests);
+        suite.group("outbox", outbox::tests);
     }
     let result = libtest_mimic::run(&args, suite.cases);
     runtime.block_on(fixture.finish());

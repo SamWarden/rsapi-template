@@ -20,7 +20,7 @@ registry! {
         infra::{
             clock::UtcClock,
             db::{
-                Admins, DbSession, ReadConnection, SeaOrmAdminReader, SeaOrmUserGateway,
+                Admins, DbSession, Events, ReadConnection, SeaOrmAdminReader, SeaOrmUserGateway,
                 SeaOrmUserReader, Sessions, TransactionalConnection, Users, tx_manager::SeaOrmTxManager,
             },
             identity_provider::JwtIdentityProvider,
@@ -53,6 +53,7 @@ registry! {
         provide(|Inject(session)| async move { Ok(TransactionalConnection::new(session)) }),
         provide(|Inject(session)| async move { Ok(ReadConnection::new(session)) }),
         provide(|Inject(db)| async move { Ok(Users { db }) }),
+        provide(|Inject(db)| async move { Ok(Events { db }) }),
         provide(|Inject(db)| async move { Ok(Admins { db }) }),
         provide(|Inject(db), Inject(clock): Inject<UtcClock>| async move {
             Ok(Sessions { db, clock })
@@ -77,10 +78,11 @@ registry! {
         }),
         provide(|
             Inject(clock): Inject<UtcClock>,
+            Inject(event_repo): Inject<Events>,
             Inject(user_repo): Inject<Users>,
             Inject(password_hasher): Inject<ArgonPasswords>,
         | async move {
-            Ok(UserService { clock, user_repo, password_hasher })
+            Ok(UserService { clock, event_repo, user_repo, password_hasher })
         }),
         provide(|
             Inject(user_reader): Inject<SeaOrmUserReader>,
@@ -90,8 +92,13 @@ registry! {
         | async move {
             Ok(AuthService { user_reader, user_service, jwt, session_repo })
         }),
-        provide(|Inject(user_service), Inject(admin_repo): Inject<Admins>| async move {
-            Ok(AdminService { user_service, admin_repo })
+        provide(|
+            Inject(clock): Inject<UtcClock>,
+            Inject(event_repo): Inject<Events>,
+            Inject(user_service),
+            Inject(admin_repo): Inject<Admins>,
+        | async move {
+            Ok(AdminService { clock, event_repo, user_service, admin_repo })
         }),
     ],
 }

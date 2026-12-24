@@ -21,6 +21,9 @@ migrate:
 run:
     SECURE_COOKIES="${SECURE_COOKIES-false}" DATABASE_URL="${DATABASE_URL:-postgres://${POSTGRES_USER:-service}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-users}}" cargo run --locked -- api
 
+outbox:
+    DATABASE_URL="${DATABASE_URL:-postgres://${POSTGRES_USER:-service}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-users}}" NATS_URL="${NATS_URL:-nats://127.0.0.1:${NATS_PORT:-4222}}" cargo run --locked -- outbox
+
 # Use an existing PostgreSQL 18 instance, or start a disposable one.
 [positional-arguments]
 test *args:
@@ -30,7 +33,13 @@ test *args:
         password=$(openssl rand -hex 24)
         id=$(docker run --rm -d --tmpfs /var/lib/postgresql \
             -e POSTGRES_PASSWORD="$password" -p 127.0.0.1::5432 postgres:18-alpine)
-        trap 'docker stop "$id" >/dev/null' EXIT
+        containers=("$id")
+        trap 'docker stop "${containers[@]}" >/dev/null' EXIT
+        if [[ -z "${TEST_NATS_URL:-}" ]]; then
+            nats=$(docker run --rm -d -p 127.0.0.1::4222 nats:2-alpine -js)
+            containers+=("$nats")
+            export TEST_NATS_URL="nats://$(docker port "$nats" 4222/tcp)"
+        fi
         for attempt in {1..60}; do
             if docker exec "$id" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
             sleep 1

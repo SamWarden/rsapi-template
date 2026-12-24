@@ -18,22 +18,26 @@ path = "src/user-service/main.rs"
 [dependencies]
 anyhow = "1"
 argon2 = "0.6"
+async-nats = { version = "0.53", default-features = false, features = ["jetstream", "ring"] }
 async-trait = "0.1"
 axum = "0.8"
 axum-extra = { version = "0.12", default-features = false, features = ["cookie", "query"] }
 clap = { version = "4", features = ["derive"] }
 email_address = "0.3"
 humantime = "2"
+futures-util = "0.3"
 froodi = { version = "=1.0.0-beta.20", features = ["async", "thread_safe", "axum"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 migration = { path = "migration" }
-sea-orm = { version = "2", default-features = false, features = ["macros", "sqlx-postgres", "runtime-tokio-rustls", "with-time", "with-uuid"] }
+sea-orm = { version = "2", default-features = false, features = ["macros", "sqlx-postgres", "runtime-tokio-rustls", "with-time", "with-uuid", "with-json"] }
 secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.11"
+strum = { version = "0.28", features = ["derive"] }
 thiserror = "2"
 time = { version = "0.3", features = ["serde-well-known"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
@@ -44,9 +48,7 @@ uuid = { version = "1", features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
 libtest-mimic = "0.8"
-serde_json = "1"
 syn = { version = "3", features = ["full", "extra-traits"] }
-tokio = { version = "1", features = ["time"] }
 tower = { version = "0.5", features = ["util"] }
 
 [[test]]

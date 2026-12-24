@@ -6,9 +6,12 @@ use tokio::{net::TcpListener, signal};
 use user_service::{
     config::load_config,
     di,
-    infra::{db::DatabaseConfig, log::LogConfig},
+    infra::{clock::UtcClock, db::DatabaseConfig, log::LogConfig, nats::JetStreamPublisher},
     openapi_yaml,
-    presentation::api,
+    presentation::{
+        api,
+        outbox::{OutboxConfig, OutboxWorker},
+    },
     utils::env::Env,
 };
 
@@ -22,6 +25,8 @@ struct Cli {
 enum Command {
     /// Serve the HTTP API.
     Api,
+    /// Publish pending domain events to NATS JetStream.
+    Outbox,
     /// Apply pending PostgreSQL migrations.
     Migrate,
     /// Write openapi.yaml.
@@ -39,15 +44,23 @@ async fn main() -> anyhow::Result<()> {
             "OpenAPI is stale. Run just openapi"
         ),
         Command::Migrate => {
-            let env = Env;
-            let log = LogConfig::new(
-                env.parse("RUST_LOG", Some("info"))?,
-                env.parse("LOG_FORMAT", Some("plain"))?,
-            );
-            log.init();
-            let database = DatabaseConfig::new(env.url("DATABASE_URL")?)?;
-            let db = database.connect().await?;
+            let db = init_database(&Env)?.connect().await?;
             Migrator::up(&db, None).await?;
+            db.close().await?;
+        }
+        Command::Outbox => {
+            let env = Env;
+            let config = OutboxConfig::load(&env)?;
+            let db = init_database(&env)?.connect().await?;
+            let publisher = JetStreamPublisher::connect(&config.nats_url).await?;
+            let worker = OutboxWorker {
+                db: &db,
+                clock: &UtcClock::default(),
+                publisher: &publisher,
+                retention: config.retention,
+            };
+            tracing::info!("Starting outbox worker");
+            worker.run(config.interval, shutdown()).await;
             db.close().await?;
         }
         Command::Api => {
@@ -67,6 +80,15 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+fn init_database(env: &Env) -> anyhow::Result<DatabaseConfig> {
+    LogConfig::new(
+        env.parse("RUST_LOG", Some("info"))?,
+        env.parse("LOG_FORMAT", Some("plain"))?,
+    )
+    .init();
+    DatabaseConfig::new(env.url("DATABASE_URL")?)
 }
 
 async fn shutdown() {

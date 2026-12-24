@@ -55,6 +55,16 @@ pub fn tests(suite: &mut Suite) {
     suite.container_test("cancelled_transaction", cancelled_transaction);
 }
 
+pub(super) fn new_admin() -> NewUser {
+    NewUser {
+        email: "admin@example.org".into(),
+        username: "admin".into(),
+        first_name: "Ada".into(),
+        last_name: None,
+        password: "test-password".into(),
+    }
+}
+
 async fn existing_admin_blocks_creation(app: Container) {
     let request = DbRequest::new(&app).await;
 
@@ -84,16 +94,6 @@ async fn initialize_admin(request: &DbRequest) -> Admin {
         .read_write(request.admins.initialize(new_admin()))
         .await
         .unwrap()
-}
-
-fn new_admin() -> NewUser {
-    NewUser {
-        email: "admin@example.org".into(),
-        username: "admin".into(),
-        first_name: "Ada".into(),
-        last_name: None,
-        password: "test-password".into(),
-    }
 }
 
 async fn username_constraint_returns_attempted_value(app: Container) {
