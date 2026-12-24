@@ -83,3 +83,29 @@ fn api_accepts_human_readable_durations() {
     );
     assert!(error.contains("DATABASE_URL"), "{error}");
 }
+
+#[test]
+fn outbox_validates_its_own_settings() {
+    for (name, value) in [
+        ("OUTBOX_INTERVAL", "0s"),
+        ("OUTBOX_INTERVAL", "invalid"),
+        ("OUTBOX_RETENTION", "-1d"),
+        ("NATS_URL", "https://example.org"),
+    ] {
+        let error = startup_error(
+            Command::new(env!("CARGO_BIN_EXE_user-service"))
+                .env_clear()
+                .env(name, value)
+                .arg("outbox"),
+        );
+        assert!(error.contains(name), "{error}");
+    }
+    let error = startup_error(
+        Command::new(env!("CARGO_BIN_EXE_user-service"))
+            .env_clear()
+            .env("OUTBOX_INTERVAL", "250ms")
+            .env("OUTBOX_RETENTION", "7d")
+            .arg("outbox"),
+    );
+    assert!(error.contains("DATABASE_URL"), "{error}");
+}

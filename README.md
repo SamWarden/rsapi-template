@@ -1,7 +1,7 @@
 # user-service
 
 A Rust API template for email authentication, session management and user administration.
-The service uses Axum, Froodi, SeaORM and PostgreSQL 18.
+The service uses Axum, Froodi, SeaORM, PostgreSQL 18 and NATS JetStream.
 
 ## Start with Docker Compose
 
@@ -21,19 +21,23 @@ curl -fsS http://127.0.0.1:8080/ready
 | File | Used by | Settings |
 | --- | --- | --- |
 | `env/postgres.env` | PostgreSQL | Database name, user and password |
-| `env/database.env` | API and migrations | Database URL, log level and output format |
+| `env/database.env` | API, migrations and outbox worker | Database URL, log level and output format |
 | `env/api.env` | API | Listener, JWT secret, token lifetimes and cookie security |
+| `env/outbox.env` | Outbox worker | NATS URL, polling interval and retention |
 
+For an existing checkout, copy `env.template/outbox.env.example` to
+`env/outbox.env` if that file is missing.
 If you already have a database volume, keep its credentials. Set the same
 password in `env/postgres.env` and the URL in `env/database.env` before starting
 the stack. Keep the existing JWT secret to preserve signed tokens.
 
-Compose starts PostgreSQL, applies migrations and starts the API on
-`127.0.0.1:8080`. Use `just down` to stop the stack and keep the database volume.
+Compose starts PostgreSQL and NATS, applies migrations and runs the API on
+`127.0.0.1:8080` and the outbox worker in separate containers. Use `just down`
+to stop the stack and keep the database and JetStream volumes.
 
 - [RapiDoc](http://127.0.0.1:8080/docs) displays the [OpenAPI document](http://127.0.0.1:8080/api-docs/openapi.json).
 - `GET /health` checks the HTTP process. `GET /ready` also checks the database schema.
-- `POSTGRES_PORT` and `API_PORT` are shell overrides for the published host ports (5432 and 8080).
+- `POSTGRES_PORT`, `NATS_PORT` and `API_PORT` override the host ports (5432, 4222 and 8080).
   The API listens on port 8080 inside the container.
 
 ## Run with Cargo
@@ -56,6 +60,10 @@ With an existing PostgreSQL 18 database, skip `just db` and export `DATABASE_URL
 and `JWT_SECRET`. The equivalent binary commands are `user-service migrate` and
 `user-service api`. Migrations only use `DATABASE_URL`, `RUST_LOG` and `LOG_FORMAT`.
 
+To run the worker locally, start JetStream with `docker compose up -d --wait nats`.
+Run `just outbox` in another shell with the same database settings. The equivalent
+binary command is `user-service outbox`. Only the API needs a JWT secret.
+
 ## Environment
 
 The service reads the process environment at startup. It does not load `.env`
@@ -71,13 +79,16 @@ for the same behavior.
 | `JWT_REFRESH_TTL` | `30d` | Lifetime of the refresh token, cookie and session. |
 | `SERVER_ADDR` | `0.0.0.0:8080` | IP address and port for the HTTP listener. |
 | `SECURE_COOKIES` | `true` | Require HTTPS for cookies. Local Compose and `just run` default to `false` for HTTP. |
+| `NATS_URL` | `nats://127.0.0.1:4222` | JetStream server for the worker. Compose uses `nats://nats:4222`. |
+| `OUTBOX_INTERVAL` | `1s` | Positive polling interval, for example `250ms`. |
+| `OUTBOX_RETENTION` | `0s` | Time to keep rows after publication, for example `7d`. Zero disables deletion. |
 | `RUST_LOG` | `info` | Log level or tracing filter, for example `info,tower_http=debug`. |
 | `LOG_FORMAT` | `plain` | `plain` for text without ANSI colors or `json` for one JSON object per event. |
 
 Each component defines its own settings type. The `load_config()` function in
 `src/user-service/config.rs` reads and validates the environment, then `main`
 passes the resulting `Config` to Froodi in application scope. Durations use
-`humantime` syntax and must resolve to positive whole seconds. The refresh
+`humantime` syntax. JWT lifetimes must resolve to positive whole seconds. The refresh
 lifetime must exceed the access lifetime and cannot exceed 365 days. For example,
 to use a 90-minute access token and a one-day session, set these in
 `env/api.env` for Compose or export them before running the binary.
@@ -89,6 +100,47 @@ JWT_REFRESH_TTL=24h
 
 For deployment, use HTTPS and explicitly set `SECURE_COOKIES=true`. Use separate
 credentials for migration and runtime where appropriate.
+
+## Transactional outbox
+
+`UserService` and `AdminService` append events through `EventRepo` in the same
+PostgreSQL transaction as the change. Initializing an administrator records
+both user creation and administrator initialization. Repeating a status change
+that already took effect produces no event. The API can commit while NATS is down.
+
+The worker creates missing streams and publishes JSON with the event UUID,
+type, UTC occurrence time and affected user ID. No credentials or profile
+fields are included.
+
+```json
+{
+  "id": "01977c3e-979c-73ae-9258-86c6c174886d",
+  "event_type": "user_created",
+  "occurred_at": "2026-12-24T12:00:00Z",
+  "data": {"user_id": "01977c3e-979c-73ae-9258-86c6c174886c"}
+}
+```
+
+| Event type | Stream | Subject |
+| --- | --- | --- |
+| `user_created` | `USERS` | `users.created` |
+| `user_updated` | `USERS` | `users.updated` |
+| `user_activated` | `USERS` | `users.activated` |
+| `user_deactivated` | `USERS` | `users.deactivated` |
+| `admin_initialized` | `ADMINS` | `admins.initialized` |
+
+Each tick locks up to 100 pending rows with `FOR UPDATE SKIP LOCKED`, so
+workers can run concurrently. Publication runs concurrently within the batch.
+Only JetStream acknowledgements set `published_at`. Failures remain pending
+and rows with fewer failures go first. Cleanup removes up to 100 expired
+published rows per tick. The retention setting applies only to PostgreSQL.
+
+Delivery is at least once. A crash after publication but before commit can
+lead to a retry. The worker reuses the event UUID as `Nats-Msg-Id` and treats
+duplicate acknowledgements as success. New streams have a 24-hour deduplication
+window. Existing streams must cover the subjects above and have a window of
+at least 24 hours. Consumers should also deduplicate by `id` to handle later
+retries and redeliveries.
 
 ## First administrator
 
@@ -228,11 +280,13 @@ just openapi
 just openapi-check
 ```
 
-`just test` starts a disposable `postgres:18-alpine` container on a random loopback
-port with the database files on tmpfs. To reuse a dedicated test server, set
+`just test` starts disposable PostgreSQL 18 and NATS JetStream containers on random
+loopback ports with the database files on tmpfs. To reuse a dedicated test server, set
 `TEST_DATABASE_URL` to a maintenance
 database such as `postgres` with a role that can create databases, and run
-`cargo test --workspace --locked`. The suite migrates a fresh template once,
+`cargo test --workspace --locked`. When using an existing database, set
+`TEST_NATS_URL` to a dedicated JetStream test server to include the publish
+and retry test. The suite migrates a fresh template once,
 closes its pool, clones a database per case with `CREATE DATABASE ... TEMPLATE`
 and drops the clones and template afterwards. Tests exercise the Axum router
 with the same Froodi providers as the server.
@@ -339,13 +393,13 @@ Move any reported methods manually. CI runs the same test with `cargo test`.
 ## Continuous integration
 
 On pushes and pull requests, GitHub Actions runs `lint` and `test` in parallel.
-The lint job runs rustfmt and Clippy. The test job starts a `postgres:18-alpine`
-service, passes its URL through `TEST_DATABASE_URL`, runs the workspace tests
+The lint job runs rustfmt and Clippy. The test job starts PostgreSQL 18
+and NATS JetStream, runs the workspace tests
 and checks OpenAPI drift. It uses the same database template and per-test
 clones as local runs.
 
 After both jobs pass, `build` builds the release image once. Compose runs
-migrations and starts the API with that image, then CI checks `/ready`.
+migrations and starts the API and worker with that image, then CI checks `/ready`.
 
 ### Optional image publishing
 

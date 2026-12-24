@@ -1,6 +1,13 @@
 use super::{Status, User};
-use crate::domain::errors::{Error, Result};
-use crate::interface::{clock::Clock, password_hasher::PasswordHasher, repo::user::UserRepo};
+use crate::domain::{
+    errors::{Error, Result},
+    event::{Event, EventType},
+};
+use crate::interface::{
+    clock::Clock,
+    password_hasher::PasswordHasher,
+    repo::{event::EventRepo, user::UserRepo},
+};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -20,6 +27,7 @@ pub struct ProfileUpdate {
 
 pub struct UserService {
     pub clock: Arc<dyn Clock>,
+    pub event_repo: Arc<dyn EventRepo>,
     pub user_repo: Arc<dyn UserRepo>,
     pub password_hasher: Arc<dyn PasswordHasher>,
 }
@@ -55,6 +63,9 @@ impl UserService {
             updated_at: now,
         };
         self.user_repo.add(&user, &password_hash).await?;
+        self.event_repo
+            .add(Event::new(EventType::UserCreated, now, user.id))
+            .await?;
         Ok(user)
     }
 
@@ -72,6 +83,9 @@ impl UserService {
         user.last_name = input.last_name.map(Self::name).transpose()?;
         user.updated_at = self.clock.now();
         self.user_repo.update(&user).await?;
+        self.event_repo
+            .add(Event::new(EventType::UserUpdated, user.updated_at, user.id))
+            .await?;
         Ok(user)
     }
 
@@ -104,6 +118,13 @@ impl UserService {
             user.status = status;
             user.updated_at = self.clock.now();
             self.user_repo.update(&user).await?;
+            let event_type = match status {
+                Status::Active => EventType::UserActivated,
+                Status::Inactive => EventType::UserDeactivated,
+            };
+            self.event_repo
+                .add(Event::new(event_type, user.updated_at, user_id))
+                .await?;
         }
         Ok(())
     }

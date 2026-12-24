@@ -1,4 +1,5 @@
 pub mod clock;
+pub mod event_publisher;
 pub mod gateway;
 pub mod handler;
 pub mod identity_provider;
