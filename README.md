@@ -368,6 +368,34 @@ error-free levels with longer windows (for example, `MEASURE_SECONDS=30`) and
 compare p95 latency. A local run shares resources with k6, so measure again on
 the target hardware before using these figures for capacity planning.
 
+### FastAPI health baseline
+
+The standalone FastAPI app serves the same `GET /health` response without a
+database. On Linux with Python 3.13, start it from the repository root in an
+isolated environment.
+
+```sh
+venv=$(mktemp -d)
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install fastapi==0.170.3 uvicorn==0.58.0 uvloop==0.24.0 httptools==0.9.0
+PYTHONDONTWRITEBYTECODE=1 "$venv/bin/python" -m uvicorn scripts.fastapi_health:app \
+    --host 127.0.0.1 --port 8000 --workers 1 --loop uvloop --http httptools --no-access-log
+```
+
+In a second terminal, run the same health scenario against that port.
+
+```sh
+for vus in 1 4 8 16 32 64 128; do
+    BASE_URL=http://127.0.0.1:8000 ENDPOINT=health VUS=$vus MEASURE_SECONDS=8 \
+        k6 run -q scripts/endpoint-rps.js
+done
+```
+
+If throughput peaks at 128 VUs, try 256 VUs before choosing the fastest
+error-free setting. Repeat that setting twice with `MEASURE_SECONDS=30`.
+Restart Uvicorn with `--workers 4` and repeat the sweep and confirmation runs
+to compare worker counts.
+
 ## Continuous integration
 
 On pushes and pull requests, GitHub Actions runs `lint` and `test` in parallel.
