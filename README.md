@@ -336,6 +336,66 @@ as public for this rule. The rule skips trait implementations.
 Both `just fmt` and `just lint` run the formatting test after rustfmt.
 Move any reported methods manually. CI runs the same test with `cargo test`.
 
+## Measure endpoint throughput with k6
+
+Use a disposable database and a release build, such as the Compose stack above.
+Both user scenarios write real accounts. Initialize an administrator on the test
+instance and export its `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The health check
+works without credentials. Install Grafana k6 (tested with 2.4.0) and run each
+endpoint separately.
+
+```sh
+export BASE_URL=http://127.0.0.1:8080
+for endpoint in health create read; do
+    levels="1 4 8 16 32 64 128"
+    if [ "$endpoint" = create ]; then levels="1 2 4 6 8 16 32 64"; fi
+    for vus in $levels; do
+        ENDPOINT=$endpoint VUS=$vus MEASURE_SECONDS=8 k6 run -q scripts/endpoint-rps.js
+    done
+done
+```
+
+Each virtual user sends one request at a time without pauses. The script checks
+`GET /health` for `ok`, `POST /api/v1/users` for a new UUID and
+`GET /api/v1/users/{id}` for the requested ID. Reads cycle through 16 users
+created during setup. The JSON summary counts valid completions per second and
+reports HTTP latency in milliseconds. It excludes login, seeding, three seconds
+of warm-up and responses completed after the measurement window. Any measured
+check failure fails the run.
+
+Increase concurrency until throughput levels off or falls. Repeat the fastest
+error-free levels with longer windows (for example, `MEASURE_SECONDS=30`) and
+compare p95 latency. A local run shares resources with k6, so measure again on
+the target hardware before using these figures for capacity planning.
+
+### FastAPI health baseline
+
+The standalone FastAPI app serves the same `GET /health` response without a
+database. On Linux with Python 3.13, start it from the repository root in an
+isolated environment.
+
+```sh
+venv=$(mktemp -d)
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install fastapi==0.170.3 uvicorn==0.58.0 uvloop==0.24.0 httptools==0.9.0
+PYTHONDONTWRITEBYTECODE=1 "$venv/bin/python" -m uvicorn scripts.fastapi_health:app \
+    --host 127.0.0.1 --port 8000 --workers 1 --loop uvloop --http httptools --no-access-log
+```
+
+In a second terminal, run the same health scenario against that port.
+
+```sh
+for vus in 1 4 8 16 32 64 128; do
+    BASE_URL=http://127.0.0.1:8000 ENDPOINT=health VUS=$vus MEASURE_SECONDS=8 \
+        k6 run -q scripts/endpoint-rps.js
+done
+```
+
+If throughput peaks at 128 VUs, try 256 VUs before choosing the fastest
+error-free setting. Repeat that setting twice with `MEASURE_SECONDS=30`.
+Restart Uvicorn with `--workers 4` and repeat the sweep and confirmation runs
+to compare worker counts.
+
 ## Continuous integration
 
 On pushes and pull requests, GitHub Actions runs `lint` and `test` in parallel.
