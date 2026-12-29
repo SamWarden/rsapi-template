@@ -336,6 +336,38 @@ as public for this rule. The rule skips trait implementations.
 Both `just fmt` and `just lint` run the formatting test after rustfmt.
 Move any reported methods manually. CI runs the same test with `cargo test`.
 
+## Measure endpoint throughput with k6
+
+Use a disposable database and a release build, such as the Compose stack above.
+Both user scenarios write real accounts. Initialize an administrator on the test
+instance and export its `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The health check
+works without credentials. Install Grafana k6 (tested with 2.4.0) and run each
+endpoint separately.
+
+```sh
+export BASE_URL=http://127.0.0.1:8080
+for endpoint in health create read; do
+    levels="1 4 8 16 32 64 128"
+    if [ "$endpoint" = create ]; then levels="1 2 4 6 8 16 32 64"; fi
+    for vus in $levels; do
+        ENDPOINT=$endpoint VUS=$vus MEASURE_SECONDS=8 k6 run -q scripts/endpoint-rps.js
+    done
+done
+```
+
+Each virtual user sends one request at a time without pauses. The script checks
+`GET /health` for `ok`, `POST /api/v1/users` for a new UUID and
+`GET /api/v1/users/{id}` for the requested ID. Reads cycle through 16 users
+created during setup. The JSON summary counts valid completions per second and
+reports HTTP latency in milliseconds. It excludes login, seeding, three seconds
+of warm-up and responses completed after the measurement window. Any measured
+check failure fails the run.
+
+Increase concurrency until throughput levels off or falls. Repeat the fastest
+error-free levels with longer windows (for example, `MEASURE_SECONDS=30`) and
+compare p95 latency. A local run shares resources with k6, so measure again on
+the target hardware before using these figures for capacity planning.
+
 ## Continuous integration
 
 On pushes and pull requests, GitHub Actions runs `lint` and `test` in parallel.
